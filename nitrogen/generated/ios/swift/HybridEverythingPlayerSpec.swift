@@ -33,6 +33,8 @@ public protocol HybridEverythingPlayerSpec_protocol: HybridObject {
   func remove(indexes: [Double]) throws -> Void
   func move(fromIndex: Double, toIndex: Double) throws -> Void
   func setQueue(tracks: [NativeTrack]) throws -> Void
+  func newQueue(tracks: [NativeTrack], startIndex: Double) throws -> Void
+  func resolveTrack(trackId: String, track: NativeTrack) throws -> Void
   func updateMetadataForTrack(index: Double, track: NativeTrack) throws -> Void
   func getQueue() throws -> [NativeTrack]
   func getActiveTrackIndex() throws -> Double?

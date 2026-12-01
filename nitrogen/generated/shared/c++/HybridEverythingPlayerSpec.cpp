@@ -34,6 +34,8 @@ namespace margelo::nitro::everythingplayer {
       prototype.registerHybridMethod("remove", &HybridEverythingPlayerSpec::remove);
       prototype.registerHybridMethod("move", &HybridEverythingPlayerSpec::move);
       prototype.registerHybridMethod("setQueue", &HybridEverythingPlayerSpec::setQueue);
+      prototype.registerHybridMethod("newQueue", &HybridEverythingPlayerSpec::newQueue);
+      prototype.registerHybridMethod("resolveTrack", &HybridEverythingPlayerSpec::resolveTrack);
       prototype.registerHybridMethod("updateMetadataForTrack", &HybridEverythingPlayerSpec::updateMetadataForTrack);
       prototype.registerHybridMethod("getQueue", &HybridEverythingPlayerSpec::getQueue);
       prototype.registerHybridMethod("getActiveTrackIndex", &HybridEverythingPlayerSpec::getActiveTrackIndex);

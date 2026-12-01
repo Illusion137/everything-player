@@ -388,6 +388,28 @@ open class HybridEverythingPlayerSpec_cxx {
   }
   
   @inline(__always)
+  public final func newQueue(tracks: bridge.std__vector_NativeTrack_, startIndex: Double) -> bridge.Result_void_ {
+    do {
+      try self.__implementation.newQueue(tracks: tracks.map({ __item in __item }), startIndex: startIndex)
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func resolveTrack(trackId: std.string, track: NativeTrack) -> bridge.Result_void_ {
+    do {
+      try self.__implementation.resolveTrack(trackId: String(trackId), track: track)
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
   public final func updateMetadataForTrack(index: Double, track: NativeTrack) -> bridge.Result_void_ {
     do {
       try self.__implementation.updateMetadataForTrack(index: index, track: track)

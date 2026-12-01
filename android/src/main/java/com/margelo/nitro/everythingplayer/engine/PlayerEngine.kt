@@ -353,6 +353,62 @@ object EPPlayerEngine : EPPipelineDelegate {
     }
   }
 
+  fun newQueue(tracks: List<EPTrack>, startIndex: Int) {
+    val lastPosition = getProgress().position
+    var lastIndex: Int? = null
+    var lastId: String? = null
+    locked {
+      lastIndex = activeIndex
+      lastId = activeIndex?.let { queue.getOrNull(it)?.id }
+      queue = tracks.toMutableList()
+      activeIndex = if (tracks.isEmpty()) null else startIndex.coerceIn(0, tracks.size - 1)
+      pendingSeek = null
+      playWhenReady = true
+    }
+    onMain {
+      invalidateSecondaryIfStale()
+      emitActiveChange(lastIndex, lastId, lastPosition)
+      if (getActiveIndex() == null) {
+        releasePipelines()
+        setState(EPState.NONE)
+      } else {
+        audioFocus?.request()
+        startService()
+        loadActive(null)
+      }
+    }
+  }
+
+  /** Supply the media of a deferred track (every queue entry with this id). */
+  fun resolveTrack(id: String, resolved: EPTrack) {
+    val touched = locked {
+      var any = false
+      for (i in queue.indices) {
+        val t = queue[i]
+        if (t.id != id) continue
+        queue[i] = t.copy(
+          url = resolved.url,
+          sabr = resolved.sabr,
+          contentType = resolved.contentType,
+          userAgent = resolved.userAgent,
+          headers = resolved.headers,
+          duration = t.duration ?: resolved.duration,
+          deferred = false,
+        )
+        any = true
+      }
+      any
+    }
+    if (!touched) return
+    onMain {
+      if (currentTrackId() == id && primary == null && getState() == EPState.LOADING) {
+        loadActive(locked { pendingSeek })
+      } else {
+        preloadUpcoming()
+      }
+    }
+  }
+
   fun updateMetadata(index: Int, track: EPTrack) {
     val isActive = locked {
       val t = queue.getOrNull(index) ?: return@locked false
@@ -515,6 +571,12 @@ object EPPlayerEngine : EPPipelineDelegate {
     locked {
       pendingSeek = if (start > track.trimStart) start else null
       lastError = null
+    }
+    if (track.deferred) {
+      // Media not resolved yet: wait in LOADING; resolveTrack() loads it.
+      setState(EPState.LOADING)
+      preloadUpcoming()
+      return
     }
     val pipeline = makePipeline(track)
     pipeline.volume = locked { volume }
@@ -744,7 +806,8 @@ object EPPlayerEngine : EPPipelineDelegate {
     val dj = canFade && updateOptions.djCrossfade
     val lookahead = fadeLength + if (dj) EPMix.PREPARE else 0.0
 
-    if (secondary == null && nextIdx != null && mode != EPRepeatMode.TRACK && remaining <= lookahead + 8 && remaining > 0.25) {
+    if (secondary == null && nextIdx != null && mode != EPRepeatMode.TRACK && remaining <= lookahead + 8 && remaining > 0.25 &&
+      !locked { queue[nextIdx].deferred }) {
       val nextTrack = locked { queue[nextIdx] }
       val pipeline = makePipeline(nextTrack)
       pipeline.volume = if (canFade) 0f else vol
@@ -930,7 +993,7 @@ object EPPlayerEngine : EPPipelineDelegate {
       }
       out to setupOptions
     }
-    val candidates = tracks.filter { it.sabr != null && localSabrResolver?.invoke(it) == null }
+    val candidates = tracks.filter { it.sabr != null && !it.deferred && localSabrResolver?.invoke(it) == null }
     sabrPool.warm(candidates, options, sabrCallbacks)
   }
 
@@ -941,7 +1004,7 @@ object EPPlayerEngine : EPPipelineDelegate {
       queue.drop(a + 1).take(maxOf(0, setupOptions.preloadNext))
     }
     for (track in upcoming) {
-      if (track.sourceType != EPSourceType.RAW || downloadedResolver?.invoke(track) == true) continue
+      if (track.deferred || track.sourceType != EPSourceType.RAW || downloadedResolver?.invoke(track) == true) continue
       val url = track.url ?: continue
       val uri = Uri.parse(url)
       if (uri.scheme != "http" && uri.scheme != "https") continue

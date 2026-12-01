@@ -356,6 +356,49 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     }
   }
 
+  newQueue(tracks: NativeTrack[], startIndex: number): void {
+    const lastPosition = this.getProgress().position
+    const lastId = this.currentTrackId()
+    const lastIndex = this.activeIndex
+    this.queue = tracks.map(copyTrack)
+    this.activeIndex = this.queue.length === 0 ? undefined : Math.min(Math.max(0, startIndex), this.queue.length - 1)
+    this.pendingSeek = undefined
+    this.playWhenReady = true
+    this.emitActiveChange(lastIndex, lastId, lastPosition)
+    if (this.activeIndex === undefined) {
+      this.releasePipelines()
+      this.setState('none')
+      this.media.setTrack(undefined)
+      return
+    }
+    audioGraph.resume()
+    this.loadActive(undefined)
+  }
+
+  resolveTrack(trackId: string, track: NativeTrack): void {
+    let touched = false
+    this.queue = this.queue.map((t) => {
+      if (t.id !== trackId) return t
+      touched = true
+      return {
+        ...t,
+        url: track.url,
+        sabr: track.sabr,
+        contentType: track.contentType,
+        userAgent: track.userAgent,
+        headers: track.headers,
+        duration: t.duration ?? track.duration,
+        deferred: false,
+      }
+    })
+    if (!touched) return
+    if (this.currentTrackId() === trackId && !this.primary && this.state === 'loading') {
+      this.loadActive(this.pendingSeek)
+    } else {
+      this.preloadUpcoming()
+    }
+  }
+
   updateMetadataForTrack(index: number, track: NativeTrack): void {
     const t = this.queue[index]
     if (!t) return
@@ -590,6 +633,13 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     const start = position ?? trimStart(track)
     this.pendingSeek = start > trimStart(track) ? start : undefined
     this.lastError = undefined
+    if (track.deferred) {
+      // Media not resolved yet: wait in `loading`; resolveTrack() loads it.
+      this.setState('loading')
+      this.refreshNowPlaying(true)
+      this.preloadUpcoming()
+      return
+    }
     let pipeline: Pipeline
     try {
       pipeline = this.makePipeline(track)
@@ -868,7 +918,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
 
     if (!this.secondary && nextIdx !== undefined && this.repeatMode !== 'track' && remaining <= lookahead + 8 && remaining > 0.25) {
       const nextTrack = this.queue[nextIdx]
-      if (nextTrack) {
+      if (nextTrack && !nextTrack.deferred) {
         try {
           const pipeline = this.makePipeline(nextTrack)
           pipeline.volume = canFade ? 0 : this.volumeValue
@@ -1049,7 +1099,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
       const t = this.queue[i]
       if (t) out.push(t)
     }
-    const candidates = out.filter((t) => t.sabr && !localResolver(t))
+    const candidates = out.filter((t) => t.sabr && !t.deferred && !localResolver(t))
     sabrServices.pool.warm(candidates, this.options, this.range)
   }
 
@@ -1059,7 +1109,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     const n = Math.max(0, this.options.cacheConfig.preloadNext)
     if (a === undefined || n === 0) return
     for (const track of this.queue.slice(a + 1, a + 1 + n)) {
-      if (sourceTypeOf(track) !== 'raw' || !track.url || localResolver(track)) continue
+      if (track.deferred || sourceTypeOf(track) !== 'raw' || !track.url || localResolver(track)) continue
       prefetch(track, this.host)
     }
   }

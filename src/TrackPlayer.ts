@@ -11,6 +11,7 @@ import {
   toNativeTrack,
 } from './internal/tracks'
 import { liveDownloadTrackIds } from './internal/downloadIds'
+import { pruneWindow, refreshWindow, setResolveFailedHandler } from './internal/window'
 import type {
   NativeRemoteEvent,
   NativeUpdateOptions,
@@ -58,10 +59,12 @@ function bindNative(): void {
   bound = true
   const native = nativePlayer()
   native.setSabrCallbacks(dispatchMintPoToken, dispatchReloadPlayerResponse)
+  setResolveFailedHandler((e) => emitter.emit(Event.PlaybackTrackResolveFailed, e))
   native.setOnPlaybackState((e) => {
     emitter.emit(Event.PlaybackState, toPlaybackState(e.state, e.error))
   })
   native.setOnActiveTrackChanged((e) => {
+    refreshWindow()
     emitter.emit(Event.PlaybackActiveTrackChanged, {
       lastIndex: e.lastIndex,
       lastTrack: lookupTrack(e.lastTrackId),
@@ -158,10 +161,15 @@ function toPlaybackState(
 
 function prune(): void {
   const native = nativePlayer()
-  pruneRegistry([
-    ...native.getQueue().map((t) => t.id),
-    ...liveDownloadTrackIds(),
-  ])
+  const queued = native.getQueue().map((t) => t.id)
+  pruneRegistry([...queued, ...liveDownloadTrackIds()])
+  pruneWindow(queued)
+}
+
+/** Queue changed: resolve media for the playback window (previous, current, next). */
+function queueChanged(): void {
+  bindNative()
+  refreshWindow()
 }
 
 export function isSetup(): boolean {
@@ -230,6 +238,7 @@ export function registerPlaybackService(factory: () => () => Promise<void>) {
 
 export function setRepeatMode(mode: RepeatMode): void {
   nativePlayer().setRepeatMode(mode)
+  queueChanged()
 }
 
 export function getRepeatMode(): RepeatMode {
@@ -298,6 +307,7 @@ export function add(
   const native = nativePlayer()
   const before = native.getQueue().length
   native.add(list.map(toNativeTrack), insertBeforeIndex)
+  queueChanged()
   return insertBeforeIndex === undefined || insertBeforeIndex < 0
     ? before
     : Math.min(insertBeforeIndex, before)
@@ -314,6 +324,7 @@ export function addTracks(tracks: Track[], insertBeforeIndex?: number) {
 export function remove(indexes: number | number[]): void {
   nativePlayer().remove(Array.isArray(indexes) ? indexes : [indexes])
   prune()
+  queueChanged()
 }
 
 export function removeTrack(index: number): void {
@@ -327,12 +338,26 @@ export function removeUpcomingTracks(): void {
 
 export function move(fromIndex: number, toIndex: number): void {
   nativePlayer().move(fromIndex, toIndex)
+  queueChanged()
 }
 
 export function setQueue(tracks: Track[]): void {
   const list = tracks.map(registerTrack)
   nativePlayer().setQueue(list.map(toNativeTrack))
   prune()
+  queueChanged()
+}
+
+/**
+ * Clear the queue, add `tracks`, make `startIndex` the active track and start playing.
+ * Only the window around `startIndex` is resolved; the rest resolve as playback reaches them.
+ */
+export function newQueue(tracks: Track[], startIndex = 0): void {
+  const list = tracks.map(registerTrack)
+  const start = list.length === 0 ? 0 : Math.min(Math.max(0, Math.floor(startIndex)), list.length - 1)
+  nativePlayer().newQueue(list.map(toNativeTrack), start)
+  prune()
+  queueChanged()
 }
 
 export function updateMetadataForTrack(
@@ -456,6 +481,7 @@ const TrackPlayer = {
   removeUpcomingTracks,
   move,
   setQueue,
+  newQueue,
   updateMetadataForTrack,
   getQueue,
   getTrack,

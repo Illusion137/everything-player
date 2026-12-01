@@ -18,7 +18,7 @@ public extension NativeTrack {
   /**
    * Create a new instance of `NativeTrack`.
    */
-  init(id: String, title: String, artist: String, album: String?, artwork: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Dictionary<String, String>?) {
+  init(id: String, title: String, artist: String, album: String?, artwork: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Dictionary<String, String>?, deferred: Bool?) {
     self.init(std.string(id), std.string(title), std.string(artist), { () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = album {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
@@ -82,6 +82,12 @@ public extension NativeTrack {
           }
           return __map
         }())
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_bool_ in
+      if let __unwrappedValue = deferred {
+        return bridge.create_std__optional_bool_(__unwrappedValue)
       } else {
         return .init()
       }
@@ -218,6 +224,18 @@ public extension NativeTrack {
           }
           return __dictionary
         }()
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var deferred: Bool? {
+    return { () -> Bool? in
+      if bridge.has_value_std__optional_bool_(self.__deferred) {
+        let __unwrapped = bridge.get_std__optional_bool_(self.__deferred)
+        return __unwrapped
       } else {
         return nil
       }

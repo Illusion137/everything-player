@@ -9,12 +9,39 @@ import {
   type Artwork,
   type QueuedTrack,
   type SabrFormat,
+  type StreamingInfo,
   type Track,
 } from '../types/Track'
 import { resolveArtworkSource } from './native'
 
 const registry = new Map<string, QueuedTrack>()
+/** Results of `StreamingInfoResolver`s, by track id. Each resolver runs at most once. */
+const resolved = new Map<string, StreamingInfo>()
 let idCounter = 0
+
+/** The track's media, or undefined while its resolver hasn't run yet. */
+export function streamingInfoOf(track: Track & { id: string }): StreamingInfo | undefined {
+  const info = track.streamingInfo
+  return typeof info === 'function' ? resolved.get(track.id) : info
+}
+
+export function isDeferred(track: Track & { id: string }): boolean {
+  return streamingInfoOf(track) === undefined
+}
+
+export function setResolved(trackId: string, info: StreamingInfo): void {
+  resolved.set(trackId, info)
+}
+
+export function clearResolved(trackId: string): void {
+  resolved.delete(trackId)
+}
+
+export function validateStreamingInfo(info: unknown): StreamingInfo {
+  if (typeof info === 'string' && info.length > 0) return info
+  if (isSabrStreamingInfo(info as StreamingInfo)) return info as StreamingInfo
+  throw new Error('streamingInfo resolver must return a URL string or SABR streaming info')
+}
 
 function generateId(): string {
   idCounter += 1
@@ -62,10 +89,13 @@ export function pruneRegistry(liveIds: Iterable<string>): void {
   for (const id of registry.keys()) {
     if (!live.has(id)) registry.delete(id)
   }
+  for (const id of resolved.keys()) {
+    if (!live.has(id)) resolved.delete(id)
+  }
 }
 
 export function toNativeTrack(track: QueuedTrack): NativeTrack {
-  const info = track.streamingInfo
+  const info = streamingInfoOf(track)
   const base: NativeTrack = {
     id: track.id,
     title: track.title,
@@ -91,8 +121,10 @@ export function toNativeTrack(track: QueuedTrack): NativeTrack {
       duration: info.duration,
     }
     base.duration ??= info.duration
-  } else {
+  } else if (info !== undefined) {
     base.url = info
+  } else {
+    base.deferred = true
   }
   return base
 }
@@ -138,7 +170,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number, what: string) {
 
 function sabrCallbacksFor(trackId: string) {
   const track = registry.get(trackId)
-  const info = track?.streamingInfo
+  const info = track ? streamingInfoOf(track) : undefined
   if (!info || !isSabrStreamingInfo(info)) {
     throw new Error(`No SABR track registered for id ${trackId}`)
   }
@@ -186,7 +218,8 @@ export async function dispatchReloadPlayerResponse(
     callbackTimeoutMs,
     'onReloadPlayerResponse'
   )
-  const info = registry.get(trackId)?.streamingInfo
+  const known = registry.get(trackId)
+  const info = known ? streamingInfoOf(known) : undefined
   if (info && isSabrStreamingInfo(info)) {
     info.serverAbrStreamingUrl = response.serverAbrStreamingUrl
     info.videoPlaybackUstreamerConfig = response.videoPlaybackUstreamerConfig

@@ -56,7 +56,10 @@ data class NativeTrack(
   val contentType: String?,
   @DoNotStrip
   @Keep
-  val headers: Map<String, String>?
+  val headers: Map<String, String>?,
+  @DoNotStrip
+  @Keep
+  val deferred: Boolean?
 ) {
   /* primary constructor */
 
@@ -76,6 +79,7 @@ data class NativeTrack(
       && Objects.deepEquals(this.userAgent, other.userAgent)
       && Objects.deepEquals(this.contentType, other.contentType)
       && Objects.deepEquals(this.headers, other.headers)
+      && Objects.deepEquals(this.deferred, other.deferred)
   }
 
   override fun hashCode(): Int {
@@ -92,7 +96,8 @@ data class NativeTrack(
       sabr,
       userAgent,
       contentType,
-      headers
+      headers,
+      deferred
     ).contentDeepHashCode()
   }
 
@@ -104,8 +109,8 @@ data class NativeTrack(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(id: String, title: String, artist: String, album: String?, artwork: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Map<String, String>?): NativeTrack {
-      return NativeTrack(id, title, artist, album, artwork, duration, startTime, endTime, url, sabr, userAgent, contentType, headers)
+    private fun fromCpp(id: String, title: String, artist: String, album: String?, artwork: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Map<String, String>?, deferred: Boolean?): NativeTrack {
+      return NativeTrack(id, title, artist, album, artwork, duration, startTime, endTime, url, sabr, userAgent, contentType, headers, deferred)
     }
   }
 }

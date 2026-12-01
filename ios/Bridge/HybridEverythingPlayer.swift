@@ -75,6 +75,14 @@ final class HybridEverythingPlayer: HybridEverythingPlayerSpec {
   func move(fromIndex: Double, toIndex: Double) throws { engine.move(from: Int(fromIndex), to: Int(toIndex)) }
   func setQueue(tracks: [NativeTrack]) throws { engine.setQueue(tracks.map(EPTrack.init(native:))) }
 
+  func newQueue(tracks: [NativeTrack], startIndex: Double) throws {
+    engine.newQueue(tracks.map(EPTrack.init(native:)), startIndex: Int(startIndex))
+  }
+
+  func resolveTrack(trackId: String, track: NativeTrack) throws {
+    engine.resolveTrack(id: trackId, with: EPTrack(native: track))
+  }
+
   func updateMetadataForTrack(index: Double, track: NativeTrack) throws {
     engine.updateMetadata(index: Int(index), track: EPTrack(native: track))
   }

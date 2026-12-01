@@ -289,6 +289,18 @@ namespace margelo::nitro::everythingplayer {
         std::rethrow_exception(__result.error());
       }
     }
+    inline void newQueue(const std::vector<NativeTrack>& tracks, double startIndex) override {
+      auto __result = _swiftPart.newQueue(tracks, std::forward<decltype(startIndex)>(startIndex));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+    }
+    inline void resolveTrack(const std::string& trackId, const NativeTrack& track) override {
+      auto __result = _swiftPart.resolveTrack(trackId, std::forward<decltype(track)>(track));
+      if (__result.hasError()) [[unlikely]] {
+        std::rethrow_exception(__result.error());
+      }
+    }
     inline void updateMetadataForTrack(double index, const NativeTrack& track) override {
       auto __result = _swiftPart.updateMetadataForTrack(std::forward<decltype(index)>(index), std::forward<decltype(track)>(track));
       if (__result.hasError()) [[unlikely]] {

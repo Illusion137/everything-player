@@ -9,6 +9,8 @@ export enum Event {
   PlaybackError = 'playback-error',
   PlaybackQueueEnded = 'playback-queue-ended',
   PlaybackVideoQualityChanged = 'playback-video-quality-changed',
+  /** A track's `streamingInfo` resolver threw; the track was removed from the queue. */
+  PlaybackTrackResolveFailed = 'playback-track-resolve-failed',
   RemotePlay = 'remote-play',
   RemotePause = 'remote-pause',
   RemoteStop = 'remote-stop',
@@ -28,6 +30,13 @@ export enum Event {
 
 export enum DownloadEvent {
   DownloadChanged = 'download-changed',
+}
+
+export interface PlaybackTrackResolveFailedEvent {
+  track: QueuedTrack
+  /** Where the track was in the queue before it was removed (undefined if it was already gone). */
+  index?: number
+  error: { message: string }
 }
 
 export interface PlaybackActiveTrackChangedEvent {
@@ -100,6 +109,7 @@ export interface EventPayloadByEvent {
   [Event.PlaybackError]: PlaybackError
   [Event.PlaybackQueueEnded]: PlaybackQueueEndedEvent
   [Event.PlaybackVideoQualityChanged]: PlaybackVideoQualityChangedEvent
+  [Event.PlaybackTrackResolveFailed]: PlaybackTrackResolveFailedEvent
   [Event.RemotePlay]: undefined
   [Event.RemotePause]: undefined
   [Event.RemoteStop]: undefined

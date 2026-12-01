@@ -56,10 +56,11 @@ namespace margelo::nitro::everythingplayer {
     std::optional<std::string> userAgent     SWIFT_PRIVATE;
     std::optional<std::string> contentType     SWIFT_PRIVATE;
     std::optional<std::unordered_map<std::string, std::string>> headers     SWIFT_PRIVATE;
+    std::optional<bool> deferred     SWIFT_PRIVATE;
 
   public:
     NativeTrack() = default;
-    explicit NativeTrack(std::string id, std::string title, std::string artist, std::optional<std::string> album, std::optional<std::string> artwork, std::optional<double> duration, std::optional<double> startTime, std::optional<double> endTime, std::optional<std::string> url, std::optional<NativeSabrInfo> sabr, std::optional<std::string> userAgent, std::optional<std::string> contentType, std::optional<std::unordered_map<std::string, std::string>> headers): id(id), title(title), artist(artist), album(album), artwork(artwork), duration(duration), startTime(startTime), endTime(endTime), url(url), sabr(sabr), userAgent(userAgent), contentType(contentType), headers(headers) {}
+    explicit NativeTrack(std::string id, std::string title, std::string artist, std::optional<std::string> album, std::optional<std::string> artwork, std::optional<double> duration, std::optional<double> startTime, std::optional<double> endTime, std::optional<std::string> url, std::optional<NativeSabrInfo> sabr, std::optional<std::string> userAgent, std::optional<std::string> contentType, std::optional<std::unordered_map<std::string, std::string>> headers, std::optional<bool> deferred): id(id), title(title), artist(artist), album(album), artwork(artwork), duration(duration), startTime(startTime), endTime(endTime), url(url), sabr(sabr), userAgent(userAgent), contentType(contentType), headers(headers), deferred(deferred) {}
 
   public:
     friend bool operator==(const NativeTrack& lhs, const NativeTrack& rhs) = default;
@@ -87,7 +88,8 @@ namespace margelo::nitro {
         JSIConverter<std::optional<margelo::nitro::everythingplayer::NativeSabrInfo>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "sabr"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "userAgent"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "contentType"))),
-        JSIConverter<std::optional<std::unordered_map<std::string, std::string>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "headers")))
+        JSIConverter<std::optional<std::unordered_map<std::string, std::string>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "headers"))),
+        JSIConverter<std::optional<bool>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "deferred")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::everythingplayer::NativeTrack& arg) {
@@ -105,6 +107,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "userAgent"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.userAgent));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "contentType"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.contentType));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "headers"), JSIConverter<std::optional<std::unordered_map<std::string, std::string>>>::toJSI(runtime, arg.headers));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "deferred"), JSIConverter<std::optional<bool>>::toJSI(runtime, arg.deferred));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -128,6 +131,7 @@ namespace margelo::nitro {
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "userAgent")))) return false;
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "contentType")))) return false;
       if (!JSIConverter<std::optional<std::unordered_map<std::string, std::string>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "headers")))) return false;
+      if (!JSIConverter<std::optional<bool>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "deferred")))) return false;
       return true;
     }
   };

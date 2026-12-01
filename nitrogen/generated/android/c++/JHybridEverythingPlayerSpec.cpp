@@ -310,6 +310,23 @@ namespace margelo::nitro::everythingplayer {
       return __array;
     }(tracks));
   }
+  void JHybridEverythingPlayerSpec::newQueue(const std::vector<NativeTrack>& tracks, double startIndex) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JArrayClass<JNativeTrack>> /* tracks */, double /* startIndex */)>("newQueue");
+    method(_javaPart, [&](auto&& __input) {
+      size_t __size = __input.size();
+      jni::local_ref<jni::JArrayClass<JNativeTrack>> __array = jni::JArrayClass<JNativeTrack>::newArray(__size);
+      for (size_t __i = 0; __i < __size; __i++) {
+        const auto& __element = __input[__i];
+        auto __elementJni = JNativeTrack::fromCpp(__element);
+        __array->setElement(__i, *__elementJni);
+      }
+      return __array;
+    }(tracks), startIndex);
+  }
+  void JHybridEverythingPlayerSpec::resolveTrack(const std::string& trackId, const NativeTrack& track) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JString> /* trackId */, jni::alias_ref<JNativeTrack> /* track */)>("resolveTrack");
+    method(_javaPart, jni::make_jstring(trackId), JNativeTrack::fromCpp(track));
+  }
   void JHybridEverythingPlayerSpec::updateMetadataForTrack(double index, const NativeTrack& track) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(double /* index */, jni::alias_ref<JNativeTrack> /* track */)>("updateMetadataForTrack");
     method(_javaPart, index, JNativeTrack::fromCpp(track));

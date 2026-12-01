@@ -99,6 +99,10 @@ struct EPTrack: Codable {
   var userAgent: String?
   var contentType: String?
   var headers: [String: String]
+  /// Media not resolved yet (JS resolves it on demand). Optional so stored records decode.
+  var deferred: Bool? = nil
+
+  var isDeferred: Bool { deferred == true }
 
   var sourceType: EPSourceType {
     if sabr != nil { return .sabr }

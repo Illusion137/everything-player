@@ -60,6 +60,13 @@ export interface SabrStreamingInfo {
 
 export type StreamingInfo = string | SabrStreamingInfo
 
+/**
+ * Resolves a track's media on demand. Called at most once per track, only when the track enters the
+ * playback window (previous, current, next). If it throws, the track is removed from the queue and
+ * `Event.PlaybackTrackResolveFailed` is emitted.
+ */
+export type StreamingInfoResolver = () => Promise<StreamingInfo>
+
 export type Artwork = string | ImageRequireSource
 
 export interface Track {
@@ -71,7 +78,13 @@ export interface Track {
   duration?: number
   startTime?: number
   endTime?: number
-  streamingInfo: StreamingInfo
+  /** A URL, SABR info, or an async resolver for either (see `StreamingInfoResolver`). */
+  streamingInfo: StreamingInfo | StreamingInfoResolver
+  /**
+   * Fetches better artwork once the track enters the playback window; the result replaces `artwork`.
+   * Errors are ignored and the original artwork is kept.
+   */
+  upgradeArtwork?: () => Promise<Artwork>
   userAgent?: string
   contentType?: string
   headers?: Record<string, string>
@@ -81,7 +94,7 @@ export interface Track {
 export type QueuedTrack = Track & { id: string }
 
 export function isSabrStreamingInfo(
-  info: StreamingInfo
+  info: StreamingInfo | StreamingInfoResolver | undefined
 ): info is SabrStreamingInfo {
   return (
     typeof info === 'object' &&

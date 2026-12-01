@@ -113,6 +113,8 @@ class HybridEverythingPlayer : HybridEverythingPlayerSpec() {
   override fun remove(indexes: DoubleArray) = engine.remove(indexes.map { it.toInt() })
   override fun move(fromIndex: Double, toIndex: Double) = engine.move(fromIndex.toInt(), toIndex.toInt())
   override fun setQueue(tracks: Array<NativeTrack>) = engine.setQueue(tracks.map { it.toEngine() })
+  override fun newQueue(tracks: Array<NativeTrack>, startIndex: Double) = engine.newQueue(tracks.map { it.toEngine() }, startIndex.toInt())
+  override fun resolveTrack(trackId: String, track: NativeTrack) = engine.resolveTrack(trackId, track.toEngine())
   override fun updateMetadataForTrack(index: Double, track: NativeTrack) = engine.updateMetadata(index.toInt(), track.toEngine())
   override fun getQueue(): Array<NativeTrack> = engine.getQueue().map { it.toNative() }.toTypedArray()
   override fun getActiveTrackIndex(): Double? = engine.getActiveIndex()?.toDouble()

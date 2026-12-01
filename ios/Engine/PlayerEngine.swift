@@ -326,6 +326,56 @@ final class EPPlayerEngine: EPPipelineDelegate {
     }
   }
 
+  func newQueue(_ tracks: [EPTrack], startIndex: Int) {
+    let lastPosition = getProgress().position
+    let (lastIndex, lastId): (Int?, String?) = locked {
+      let r = (activeIndex, currentTrackId())
+      queue = tracks
+      activeIndex = tracks.isEmpty ? nil : min(max(0, startIndex), tracks.count - 1)
+      pendingSeek = nil
+      playWhenReady = true
+      return r
+    }
+    onMain {
+      self.invalidateSecondaryIfStale()
+      self.emitActiveChange(lastIndex: lastIndex, lastTrackId: lastId, lastPosition: lastPosition)
+      if self.getActiveIndex() == nil {
+        self.releasePipelines()
+        self.setState(.none)
+        self.nowPlaying.setTrack(nil)
+      } else {
+        self.session.activate()
+        self.loadActive(at: nil)
+      }
+    }
+  }
+
+  /// Supply the media of a deferred track (every queue entry with this id).
+  func resolveTrack(id: String, with resolved: EPTrack) {
+    let touched: Bool = locked {
+      var any = false
+      for i in queue.indices where queue[i].id == id {
+        queue[i].url = resolved.url
+        queue[i].sabr = resolved.sabr
+        queue[i].contentType = resolved.contentType
+        queue[i].headers = resolved.headers
+        queue[i].userAgent = resolved.userAgent
+        if queue[i].duration == nil { queue[i].duration = resolved.duration }
+        queue[i].deferred = nil
+        any = true
+      }
+      return any
+    }
+    guard touched else { return }
+    onMain {
+      if self.currentTrackId() == id, self.primary == nil, self.getState() == .loading {
+        self.loadActive(at: self.locked { self.pendingSeek })
+      } else {
+        self.preloadUpcoming()
+      }
+    }
+  }
+
   func updateMetadata(index: Int, track: EPTrack) {
     let isActive: Bool = locked {
       guard index >= 0, index < queue.count else { return false }
@@ -511,6 +561,13 @@ final class EPPlayerEngine: EPPipelineDelegate {
     locked {
       pendingSeek = start > track.trimStart ? start : nil
       lastError = nil
+    }
+    if track.isDeferred {
+      // Media not resolved yet: wait in `.loading`; resolveTrack() loads it.
+      setState(.loading)
+      refreshNowPlaying(trackChanged: true)
+      preloadUpcoming()
+      return
     }
     let pipeline = makePipeline(for: track)
     pipeline.volume = locked { volumeValue }
@@ -771,7 +828,8 @@ final class EPPlayerEngine: EPPipelineDelegate {
     let dj = canFade && djOption
 
     let lookahead = canFade ? fadeLength + (dj ? EPMix.prepare : EPBlend.silenceLookahead) : 0
-    if secondary == nil, let nextIdx, mode != .track, remaining <= lookahead + 8, remaining > 0.25 {
+    if secondary == nil, let nextIdx, mode != .track, remaining <= lookahead + 8, remaining > 0.25,
+       !locked({ queue[nextIdx].isDeferred }) {
       let nextTrack = locked { queue[nextIdx] }
       let pipeline = makePipeline(for: nextTrack)
       pipeline.volume = canFade ? 0 : volume
@@ -992,7 +1050,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
       }
       return (out, setupOptions)
     }
-    let candidates = tracks.filter { $0.sabr != nil && localMediaResolver?($0) == nil }
+    let candidates = tracks.filter { $0.sabr != nil && !$0.isDeferred && localMediaResolver?($0) == nil }
     sabrPool.warm(candidates, options: options, provider: sabrCallbacks)
   }
 
@@ -1005,7 +1063,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
     }
     guard count > 0 else { return }
     let bytes = Int64(512 * 1024)
-    for track in tracks where track.sourceType == .raw && localMediaResolver?(track) == nil {
+    for track in tracks where !track.isDeferred && track.sourceType == .raw && localMediaResolver?(track) == nil {
       guard let raw = track.url, let url = URL(string: raw), !url.isFileURL else { continue }
       EPMediaCache.shared.prefetch(url, headers: track.requestHeaders, bytes: bytes)
     }

@@ -66,6 +66,8 @@ namespace margelo::nitro::everythingplayer {
       jni::local_ref<jni::JString> contentType = this->getFieldValue(fieldContentType);
       static const auto fieldHeaders = clazz->getField<jni::JMap<jni::JString, jni::JString>>("headers");
       jni::local_ref<jni::JMap<jni::JString, jni::JString>> headers = this->getFieldValue(fieldHeaders);
+      static const auto fieldDeferred = clazz->getField<jni::JBoolean>("deferred");
+      jni::local_ref<jni::JBoolean> deferred = this->getFieldValue(fieldDeferred);
       return NativeTrack(
         id->toStdString(),
         title->toStdString(),
@@ -86,7 +88,8 @@ namespace margelo::nitro::everythingplayer {
             __map.emplace(__entry.first->toStdString(), __entry.second->toStdString());
           }
           return __map;
-        }()) : std::nullopt
+        }()) : std::nullopt,
+        deferred != nullptr ? std::make_optional(static_cast<bool>(deferred->value())) : std::nullopt
       );
     }
 
@@ -96,7 +99,7 @@ namespace margelo::nitro::everythingplayer {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeTrack::javaobject> fromCpp(const NativeTrack& value) {
-      using JSignature = JNativeTrack(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<JNativeSabrInfo>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JMap<jni::JString, jni::JString>>);
+      using JSignature = JNativeTrack(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<JNativeSabrInfo>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JMap<jni::JString, jni::JString>>, jni::alias_ref<jni::JBoolean>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -119,7 +122,8 @@ namespace margelo::nitro::everythingplayer {
             __map->put(jni::make_jstring(__entry.first), jni::make_jstring(__entry.second));
           }
           return __map;
-        }() : nullptr
+        }() : nullptr,
+        value.deferred.has_value() ? jni::JBoolean::valueOf(value.deferred.value()) : nullptr
       );
     }
   };

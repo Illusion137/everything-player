@@ -84,6 +84,8 @@ data class EPTrack(
   val userAgent: String? = null,
   val contentType: String? = null,
   val headers: Map<String, String> = emptyMap(),
+  /** Media not resolved yet (JS resolves it on demand). */
+  val deferred: Boolean = false,
 ) {
   val sourceType: EPSourceType
     get() {

@@ -74,6 +74,8 @@ namespace margelo::nitro::everythingplayer {
     void remove(const std::vector<double>& indexes) override;
     void move(double fromIndex, double toIndex) override;
     void setQueue(const std::vector<NativeTrack>& tracks) override;
+    void newQueue(const std::vector<NativeTrack>& tracks, double startIndex) override;
+    void resolveTrack(const std::string& trackId, const NativeTrack& track) override;
     void updateMetadataForTrack(double index, const NativeTrack& track) override;
     std::vector<NativeTrack> getQueue() override;
     std::optional<double> getActiveTrackIndex() override;

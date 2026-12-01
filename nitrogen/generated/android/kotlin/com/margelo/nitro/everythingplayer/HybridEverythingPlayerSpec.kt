@@ -112,6 +112,14 @@ abstract class HybridEverythingPlayerSpec: HybridObject() {
   
   @DoNotStrip
   @Keep
+  abstract fun newQueue(tracks: Array<NativeTrack>, startIndex: Double): Unit
+  
+  @DoNotStrip
+  @Keep
+  abstract fun resolveTrack(trackId: String, track: NativeTrack): Unit
+  
+  @DoNotStrip
+  @Keep
   abstract fun updateMetadataForTrack(index: Double, track: NativeTrack): Unit
   
   @DoNotStrip

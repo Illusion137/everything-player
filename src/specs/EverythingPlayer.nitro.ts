@@ -97,6 +97,8 @@ export interface NativeTrack {
   userAgent?: string
   contentType?: string
   headers?: Record<string, string>
+  /** Media not resolved yet: the engine waits on this track instead of loading it. */
+  deferred?: boolean
 }
 
 export interface NativeCacheConfig {
@@ -261,6 +263,10 @@ export interface EverythingPlayer extends HybridObject<{
   remove(indexes: number[]): void
   move(fromIndex: number, toIndex: number): void
   setQueue(tracks: NativeTrack[]): void
+  /** Replace the queue, make `startIndex` active and start playing. */
+  newQueue(tracks: NativeTrack[], startIndex: number): void
+  /** Supply the media for a deferred track (every queue entry with this id). */
+  resolveTrack(trackId: string, track: NativeTrack): void
   updateMetadataForTrack(index: number, track: NativeTrack): void
   getQueue(): NativeTrack[]
   getActiveTrackIndex(): number | undefined

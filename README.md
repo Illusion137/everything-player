@@ -79,13 +79,23 @@ interface Track {
     duration?: number;                 // seconds
     startTime?: number;                // trim: begin playback here (seconds)
     endTime?: number;                  // trim: end playback here; crossfade respects this
-    streamingInfo: StreamingInfo;
+    streamingInfo: StreamingInfo | (() => Promise<StreamingInfo>);  // static, or resolved on demand
+    upgradeArtwork?: () => Promise<Artwork>;  // fetched once the track enters the playback window
     userAgent?: string;
     contentType?: string;              // hint used by autodetection
     headers?: Record<string, string>;
     otherData?: Record<string, any>;   // opaque to the player, returned as-is
 }
 ```
+
+### Lazy resolution
+Metadata is often available long before playback info. Pass an async function as `streamingInfo` and the player resolves it only when needed:
+- **Window.** Only the previous, current and next tracks are resolved, the current one first (then next, then previous). Tracks further away keep their metadata and resolve as playback reaches them. With `RepeatMode.Queue` the window wraps around.
+- **Once.** Each resolver runs at most once per track id; the result (URL or SABR info) is reused for seeks, replays and downloads.
+- **Waiting.** If playback reaches a track that's still resolving, the player stays in `Loading` and starts as soon as it resolves. Gapless/crossfade preloading only uses resolved tracks.
+- **Failure.** If a resolver throws, the track is removed from the queue and `PlaybackTrackResolveFailed` fires with `{ track, index, error }`. If it was the active track, playback moves to the next one (or stops if it was the last).
+- **Artwork.** `upgradeArtwork`, if set, runs once when the track enters the window, and its result replaces `artwork` everywhere (queue, now playing). Errors keep the old artwork.
+- `DownloadManager.download` resolves the track first if needed.
 
 > Open question: the draft used snake_case (`streaming_info`, `user_agent`, ...). camelCase is used here to match RNTP; revert if you prefer the original.
 
@@ -132,6 +142,7 @@ interface Track {
 
 | Function | Description |
 | --- | --- |
+| `newQueue(tracks, startIndex = 0)` | Clear the queue, add `tracks`, make `startIndex` the active track and start playing. Only the window around `startIndex` is resolved. |
 | `addTrack(track)` / `addTracks(tracks)` | Append to the queue. |
 | `removeTrack(index)` | Remove a track. |
 | `getQueue() -> Track[]` | Current queue. |
@@ -153,7 +164,7 @@ interface Track {
 `addEventListener(event, callback)` returns a subscription with `.remove()`.
 
 Remote events: `RemoteDuck`, `RemotePrevious`, `RemoteNext`, `RemotePause`, `RemotePlay`, `RemoteSeek`.
-Player events: `PlaybackState`, `PlaybackActiveTrackChanged`, `PlaybackProgressUpdated`, `PlaybackError`, `PlaybackQueueEnded`, `PlaybackVideoQualityChanged`.
+Player events: `PlaybackState`, `PlaybackActiveTrackChanged`, `PlaybackProgressUpdated`, `PlaybackError`, `PlaybackQueueEnded`, `PlaybackVideoQualityChanged`, `PlaybackTrackResolveFailed`.
 
 ---
 

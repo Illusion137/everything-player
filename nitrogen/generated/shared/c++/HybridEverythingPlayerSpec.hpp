@@ -119,6 +119,8 @@ namespace margelo::nitro::everythingplayer {
       virtual void remove(const std::vector<double>& indexes) = 0;
       virtual void move(double fromIndex, double toIndex) = 0;
       virtual void setQueue(const std::vector<NativeTrack>& tracks) = 0;
+      virtual void newQueue(const std::vector<NativeTrack>& tracks, double startIndex) = 0;
+      virtual void resolveTrack(const std::string& trackId, const NativeTrack& track) = 0;
       virtual void updateMetadataForTrack(double index, const NativeTrack& track) = 0;
       virtual std::vector<NativeTrack> getQueue() = 0;
       virtual std::optional<double> getActiveTrackIndex() = 0;

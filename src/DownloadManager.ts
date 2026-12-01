@@ -8,6 +8,7 @@ import {
   toNativeTrack,
 } from './internal/tracks'
 import { ensureNativeBindings } from './TrackPlayer'
+import { resolveNow } from './internal/window'
 import type { NativeDownload } from './specs/DownloadManager.nitro'
 import { DownloadState } from './types/enums'
 import {
@@ -72,6 +73,7 @@ export async function download(
   const queued = registerTrack(track)
   markDownloadLive(queued.id, true)
   try {
+    await resolveNow(queued)
     const result = await nativeDownloads().download(toNativeTrack(queued), {
       includeVideo: options.includeVideo ?? false,
       videoQuality: options.videoQuality,
