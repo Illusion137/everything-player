@@ -50,7 +50,8 @@ class SabrUmpProcessor(
   init {
     umpReader = UmpReader(
       UmpReaderCallbacks(
-        onPart = { type, data ->
+        onPart = onPart@{ type, data ->
+          if (returnData != null) return@onPart
           val part = Part(type = type, size = data.getLength(), data = data)
           val result = handlePart(part)
           if (result != null) {

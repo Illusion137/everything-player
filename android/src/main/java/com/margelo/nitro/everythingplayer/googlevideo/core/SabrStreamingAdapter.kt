@@ -30,6 +30,8 @@ import com.margelo.nitro.everythingplayer.googlevideo.utils.SabrContextWritePoli
 import com.margelo.nitro.everythingplayer.googlevideo.utils.base64ToU8
 import com.margelo.nitro.everythingplayer.googlevideo.utils.createFormatKey
 import com.margelo.nitro.everythingplayer.googlevideo.utils.has
+import com.margelo.nitro.everythingplayer.googlevideo.utils.ticksToMs
+import kotlin.math.ceil
 import com.margelo.nitro.everythingplayer.googlevideo.utils.nowMs
 import com.margelo.nitro.everythingplayer.googlevideo.utils.parseRangeHeader
 import com.margelo.nitro.everythingplayer.googlevideo.utils.searchParam
@@ -314,9 +316,12 @@ class SabrStreamingAdapter(options: SabrOptions) {
     clientAbrState.setPlayerTimeMs(Math.round((request.segment.getStartTime() ?: lastPlayerTimeSecs) * 1000))
     clientAbrState.setClientViewportIsFlexible(false)
     clientAbrState.setBandwidthEstimate(Math.round(playerAdapter.getBandwidthEstimate()))
-    clientAbrState.setDrcEnabled(currentFormat.isDrc ?: false)
+    clientAbrState.setDrcEnabled(if (currentFormat.isVb == true) false else currentFormat.isDrc ?: false)
     clientAbrState.setEnabledTrackTypesBitfield(if ((currentFormat.width ?: 0) != 0) EnabledTrackTypes.VIDEO_ONLY.rawValue else EnabledTrackTypes.AUDIO_ONLY.rawValue)
     currentFormat.audioTrackId?.let { clientAbrState.setAudioTrackId(it) }
+    clientAbrState.setSupportsChangeType(false)
+    currentFormat.isVb?.let { clientAbrState.setEnableVoiceBoost(it) }
+    clientAbrState.setVisibility(2)
 
     val videoPlaybackAbrRequest = VideoPlaybackAbrRequest.newBuilder()
     videoPlaybackAbrRequest.setClientAbrState(clientAbrState)
@@ -388,7 +393,7 @@ class SabrStreamingAdapter(options: SabrOptions) {
       .setEndSegmentIndex(metadata.endSequenceNumber)
       .setTimeRange(
         TimeRange.newBuilder()
-          .setTimescale(metadata.timescale)
+          .setTimescale(1000)
           .setStartTicks(0)
           .setDurationTicks(metadata.durationMs),
       )
@@ -515,7 +520,15 @@ class SabrStreamingAdapter(options: SabrOptions) {
         startSequenceNumber = if (segmentNum != 0) segmentNum else 1,
         endSequenceNumber = if (segmentNum != 0) segmentNum else 1,
         startTimeMs = mediaHeader.startMs,
-        durationMs = mediaHeader.durationMs,
+        durationMs = if (mediaHeader.hasDurationMs() && mediaHeader.durationMs != 0L) {
+          mediaHeader.durationMs
+        } else {
+          ticksToMs(
+            mediaHeader.timeRange.durationTicks,
+            (if (mediaHeader.timeRange.timescale != 0) mediaHeader.timeRange.timescale else 1000).toLong(),
+            ::ceil,
+          )
+        },
         timescale = if (mediaHeader.timeRange.timescale != 0) mediaHeader.timeRange.timescale else 1000,
       )
 

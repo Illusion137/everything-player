@@ -290,9 +290,12 @@ final class SabrStreamingAdapter: @unchecked Sendable {
         clientAbrState.playerTimeMs = Int64(((request.segment.getStartTime() ?? lastPlayerTimeSecs) * 1000).rounded())
         clientAbrState.clientViewportIsFlexible = false
         clientAbrState.bandwidthEstimate = Int64(playerAdapter.getBandwidthEstimate().rounded())
-        clientAbrState.drcEnabled = currentFormat.isDrc ?? false
+        clientAbrState.drcEnabled = currentFormat.isVb == true ? false : (currentFormat.isDrc ?? false)
         clientAbrState.enabledTrackTypesBitfield = Int32((currentFormat.width ?? 0) != 0 ? EnabledTrackTypes.videoOnly.rawValue : EnabledTrackTypes.audioOnly.rawValue)
         if let audioTrackId = currentFormat.audioTrackId { clientAbrState.audioTrackID = audioTrackId }
+        clientAbrState.supportsChangeType = false
+        if let isVb = currentFormat.isVb { clientAbrState.enableVoiceBoost = isVb }
+        clientAbrState.visibility = 2
 
         var videoPlaybackAbrRequest = VideoPlaybackAbrRequest()
         videoPlaybackAbrRequest.clientAbrState = clientAbrState
@@ -363,7 +366,7 @@ final class SabrStreamingAdapter: @unchecked Sendable {
         range.durationMs = metadata.durationMs
         range.startTimeMs = 0
         range.endSegmentIndex = Int32(metadata.endSequenceNumber)
-        range.timeRange.timescale = Int32(metadata.timescale)
+        range.timeRange.timescale = 1000
         range.timeRange.startTicks = 0
         range.timeRange.durationTicks = metadata.durationMs
         return range
@@ -482,7 +485,12 @@ final class SabrStreamingAdapter: @unchecked Sendable {
                 startSequenceNumber: segmentNum != 0 ? segmentNum : 1,
                 endSequenceNumber: segmentNum != 0 ? segmentNum : 1,
                 startTimeMs: mediaHeader.startMs,
-                durationMs: mediaHeader.durationMs,
+                durationMs: mediaHeader.hasDurationMs && mediaHeader.durationMs != 0
+                    ? mediaHeader.durationMs
+                    : Int64(ticksToMs(
+                        Int(mediaHeader.timeRange.durationTicks),
+                        mediaHeader.timeRange.timescale != 0 ? Int(mediaHeader.timeRange.timescale) : 1000,
+                        { $0.rounded(.up) })),
                 timescale: mediaHeader.timeRange.timescale != 0 ? Int(mediaHeader.timeRange.timescale) : 1000
             )
 

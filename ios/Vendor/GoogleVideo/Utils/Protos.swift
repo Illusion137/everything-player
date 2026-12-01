@@ -48,6 +48,7 @@ typealias UMPPartId = VideoStreaming_UMPPartId
 typealias ReloadPlaybackContext = VideoStreaming_ReloadPlaybackContext
 typealias ReloadPlaybackParams = VideoStreaming_ReloadPlaybackParams
 typealias FormatSelectionConfig = VideoStreaming_FormatSelectionConfig
+typealias EnabledTrackTypesBitfield = VideoStreaming_EnabledTrackTypesBitfield
 
 typealias FormatId = Misc_FormatId
 typealias KeyValuePair = Misc_KeyValuePair

@@ -41,6 +41,7 @@ final class SabrUmpProcessor {
         self.cacheManager = cacheManager
         self.umpReader = UmpReader(UmpReaderCallbacks(
             onPart: { [unowned self] type, data in
+                if self.returnData != nil { return }
                 let part = Part(type: type, size: data.getLength(), data: data)
                 if let result = try self.handlePart(part) {
                     self.desiredHeaderId = nil
