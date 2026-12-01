@@ -47,4 +47,16 @@ public final class EverythingPlayerAutolinking {
   public static func isVideoSurfaceRecyclable() -> Bool {
     return HybridVideoSurface.self is any RecyclableView.Type
   }
+  
+  public static func createSharePlay() -> bridge.std__shared_ptr_HybridSharePlaySpec_ {
+    let hybridObject = HybridSharePlay()
+    return { () -> bridge.std__shared_ptr_HybridSharePlaySpec_ in
+      let __cxxWrapped = hybridObject.getCxxWrapper()
+      return __cxxWrapped.getCxxPart()
+    }()
+  }
+  
+  public static func isSharePlayRecyclable() -> Bool {
+    return HybridSharePlay.self is any RecyclableView.Type
+  }
 }

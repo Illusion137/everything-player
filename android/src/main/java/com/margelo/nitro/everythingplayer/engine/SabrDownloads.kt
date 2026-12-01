@@ -122,6 +122,54 @@ object EPSabrDownloads {
     all(context).forEach { remove(context, it.trackId) }
   }
 
+  /** SharePlay: the files and record of a completed download, or null if there isn't one. */
+  fun exportBundle(context: Context, trackId: String): Pair<JSONObject, List<File>>? {
+    ensureLoaded(context)
+    val entry = synchronized(lock) { entries[trackId] } ?: return null
+    if (entry.record.state != "completed") return null
+    val dir = directory(context)
+    val audio = entry.audioName?.let { File(dir, it) }?.takeIf { it.exists() } ?: return null
+    val video = entry.videoName?.let { File(dir, it) }?.takeIf { it.exists() }
+    val record = JSONObject().apply {
+      put("kind", "sabr")
+      put("audioName", audio.name)
+      video?.let { put("videoName", it.name) }
+      entry.audioIsOpus?.let { put("audioIsOpus", it) }
+    }
+    return record to listOfNotNull(audio, video)
+  }
+
+  /** SharePlay: install received files (name → file) as a completed download of [track]. */
+  fun importBundle(context: Context, track: EPTrack, record: JSONObject, files: Map<String, File>) {
+    ensureLoaded(context)
+    val dir = directory(context)
+    val audioName = record.optStringOrNull("audioName") ?: throw EPError(EPErrorCode.UNKNOWN, "SharePlay record has no audio")
+    val videoName = record.optStringOrNull("videoName")
+    var total = 0L
+    for ((name, source) in files) {
+      if (name.contains('/') || name.contains('\\') || name == "..") throw EPError(EPErrorCode.UNKNOWN, "Invalid file name $name")
+      val dest = File(dir, name)
+      dest.delete()
+      if (!source.renameTo(dest)) {
+        source.copyTo(dest, overwrite = true)
+        source.delete()
+      }
+      total += dest.length()
+    }
+    synchronized(lock) {
+      entries[track.id] = Entry(
+        EPDownloadRecord(track.id, track, "completed", 1.0, total, total, null, null),
+        videoName != null,
+        EPVideoQualityRange(),
+        audioName,
+        videoName,
+        record.optBooleanOrNull("audioIsOpus"),
+      )
+    }
+    persist(context)
+    emit(context, track.id)
+  }
+
   private fun start(context: Context, trackId: String) {
     val entry = synchronized(lock) { entries[trackId] } ?: return
     val track = entry.record.track

@@ -13,6 +13,7 @@
 #include "HybridEverythingPlayerSpecSwift.hpp"
 #include "HybridDownloadManagerSpecSwift.hpp"
 #include "HybridVideoSurfaceSpecSwift.hpp"
+#include "HybridSharePlaySpecSwift.hpp"
 
 @interface EverythingPlayerAutolinking : NSObject
 @end
@@ -41,6 +42,13 @@
     "VideoSurface",
     []() -> std::shared_ptr<HybridObject> {
       std::shared_ptr<HybridVideoSurfaceSpec> hybridObject = EverythingPlayer::EverythingPlayerAutolinking::createVideoSurface();
+      return hybridObject;
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "SharePlay",
+    []() -> std::shared_ptr<HybridObject> {
+      std::shared_ptr<HybridSharePlaySpec> hybridObject = EverythingPlayer::EverythingPlayerAutolinking::createSharePlay();
       return hybridObject;
     }
   );

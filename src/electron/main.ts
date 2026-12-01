@@ -11,7 +11,15 @@ import {
 import { createReadStream, promises as fs } from 'fs'
 import * as path from 'path'
 import { Readable } from 'stream'
-import { FILE_SCHEME, HOST_CHANNEL, type HostInfo, type HostRequest } from './shared'
+import { SharePlayMain } from './sharePlayMain'
+import {
+  FILE_SCHEME,
+  HOST_CHANNEL,
+  SHAREPLAY_CHANNEL,
+  type HostInfo,
+  type HostRequest,
+  type SharePlayRequest,
+} from './shared'
 
 export interface EverythingPlayerMainOptions {
   downloadsDir?: string
@@ -174,10 +182,32 @@ async function handle(root: string, request: HostRequest): Promise<unknown> {
       await fs.rename(inside(root, request.from), to)
       return null
     }
+    case 'list':
+      return listFiles(root, inside(root, request.path))
     case 'headers':
       registerHeaders(request.url, request.headers)
       return null
   }
+}
+
+/** Every file under `dir`, as paths relative to `root` (forward slashes). */
+async function listFiles(root: string, dir: string): Promise<string[]> {
+  const out: string[] = []
+  const walk = async (current: string) => {
+    let entries: import('fs').Dirent[]
+    try {
+      entries = await fs.readdir(current, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const e of entries) {
+      const full = path.join(current, e.name)
+      if (e.isDirectory()) await walk(full)
+      else if (e.isFile()) out.push(path.relative(root, full).split(path.sep).join('/'))
+    }
+  }
+  await walk(dir)
+  return out
 }
 
 async function serveFile(root: string, request: Request): Promise<Response> {
@@ -234,6 +264,9 @@ export function setupEverythingPlayer(options: EverythingPlayerMainOptions = {})
     options.downloadsDir ?? path.join(app.getPath('userData'), 'EverythingPlayer', 'downloads')
   )
   ipcMain.handle(HOST_CHANNEL, (_event, request: HostRequest) => handle(root, request))
+  const sharePlay = new SharePlayMain(root)
+  ipcMain.handle(SHAREPLAY_CHANNEL, (event, request: SharePlayRequest) => sharePlay.handle(event.sender, request))
+  app.on('will-quit', () => sharePlay.stop())
   app.whenReady().then(async () => {
     await fs.mkdir(root, { recursive: true }).catch(() => {})
     const ses = options.session ?? electronSession.defaultSession

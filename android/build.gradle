@@ -154,6 +154,8 @@ dependencies {
   implementation "androidx.media3:media3-common:$media3"
   implementation "androidx.core:core-ktx:1.13.1"
   implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
+  // SharePlay transport
+  implementation "com.google.android.gms:play-services-nearby:19.3.0"
 
   def protobuf = "4.34.1"
   implementation "com.google.protobuf:protobuf-javalite:$protobuf"

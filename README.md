@@ -256,6 +256,48 @@ Rules carried over from the reference implementation:
 ## Background audio
 iOS: `AVAudioSession` category `.playback`. Android: `MediaSessionService` as a foreground service.
 
+## SharePlay
+Nearby devices join one session, add songs to a shared queue, and play it in sync. (Not Apple's FaceTime SharePlay: this is a local, peer-to-peer feature with its own transport.)
+
+```ts
+import { SharePlay, SharePlayEvent } from 'react-native-everything-player'
+
+// Host: the current queue becomes the session queue.
+SharePlay.host({ name: 'Living room' })
+
+// Guest
+SharePlay.browse({ name: 'Ray' })
+SharePlay.addEventListener(SharePlayEvent.Changed, (s) => {
+  // s.hosts while browsing; s.queue, s.peers, s.currentId, s.drift once joined
+})
+SharePlay.join(hostId)
+
+// Host or guest
+await SharePlay.addToQueue(track)
+await SharePlay.leave()
+```
+
+| | iOS | Android | Electron |
+| --- | --- | --- | --- |
+| Transport | MultipeerConnectivity | Google Nearby Connections | Wi-Fi: UDP broadcast discovery (port 47820) + TCP |
+| Works without a router | Yes (peer-to-peer Wi-Fi / Bluetooth) | Yes (Bluetooth / Wi-Fi Direct) | No, same network |
+
+Sessions are per platform: iPhones join iPhones, Android joins Android, Electron joins Electron.
+
+How it works:
+- **Star topology.** Guests connect only to the host. The host owns the queue and the clock, and relays everything.
+- **Media, not links.** The device that adds a track downloads it (through `DownloadManager`) and sends the files. Every device plays its own local copy, so SABR tracks play on devices that can't fetch them, and request headers, cookies and PoTokens never leave the adding device. A guest's track appears in the queue once it's prepared; the host shows it as `transferring` until the files arrive. Tracks that can't be bundled (HLS on Android, which lives in ExoPlayer's segment cache) fall back to `stream` mode, where each device streams the URL itself.
+- **Sync.** Guests estimate the host's clock from ping round-trips (best of the last 12), and the host broadcasts its track, position and play state on every change and once a second. Guests seek when they're more than 300 ms off and otherwise nudge their playback rate (up to ±5%) to close smaller gaps. `drift` in the snapshot shows the current offset.
+- **Control.** The host's normal `TrackPlayer` controls (play, pause, skip, seek, rate) drive the session. Guests follow and can add to the queue. While hosting, add tracks with `SharePlay.addToQueue`, not `TrackPlayer.add`.
+- **Cleanup.** Media received during a session, and downloads made only to share a track, are deleted on `leave()`. When the host leaves, guests stop and reset their queue.
+- `autoAccept: false` emits `SharePlayEvent.JoinRequest`; answer with `SharePlay.respond(peerId, accept)`. `SharePlay.kick(peerId)` removes a guest.
+- Audio only. DJ crossfade on the host is mirrored as a track change, so guests cut over instead of blending.
+
+Setup:
+- **iOS** `Info.plist`: `NSLocalNetworkUsageDescription`, and `NSBonjourServices` = `_ep-shareplay._tcp`, `_ep-shareplay._udp`.
+- **Android**: the library declares the Nearby permissions. Request them at runtime before hosting or browsing: `BLUETOOTH_SCAN`, `BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT` and `NEARBY_WIFI_DEVICES` (Android 13+), or `ACCESS_FINE_LOCATION` (Android 12 and lower). Requires Google Play Services.
+- **Electron**: needs `setupEverythingPlayer()` in main (and `exposeEverythingPlayer()` in preload with `contextIsolation`). The OS firewall may ask to allow incoming connections the first time a device hosts.
+
 ---
 
 # Platforms

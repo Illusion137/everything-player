@@ -11,6 +11,7 @@
 #include "EverythingPlayer-Swift-Cxx-Umbrella.hpp"
 #include "HybridDownloadManagerSpecSwift.hpp"
 #include "HybridEverythingPlayerSpecSwift.hpp"
+#include "HybridSharePlaySpecSwift.hpp"
 #include "HybridVideoSurfaceSpecSwift.hpp"
 #include <NitroModules/NitroDefines.hpp>
 
@@ -175,6 +176,46 @@ namespace margelo::nitro::everythingplayer::bridge::swift {
     }
     #endif
     EverythingPlayer::HybridEverythingPlayerSpec_cxx& swiftPart = swiftWrapper->getSwiftPart();
+    return swiftPart.toUnsafe();
+  }
+  
+  // pragma MARK: std::function<void(const std::optional<NativeMediaBundle>& /* result */)>
+  Func_void_std__optional_NativeMediaBundle_ create_Func_void_std__optional_NativeMediaBundle_(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = EverythingPlayer::Func_void_std__optional_NativeMediaBundle_::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const std::optional<NativeMediaBundle>& result) mutable -> void {
+      swiftClosure.call(result);
+    };
+  }
+  
+  // pragma MARK: std::function<void(const NativeTrack& /* result */)>
+  Func_void_NativeTrack create_Func_void_NativeTrack(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = EverythingPlayer::Func_void_NativeTrack::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const NativeTrack& result) mutable -> void {
+      swiftClosure.call(result);
+    };
+  }
+  
+  // pragma MARK: std::function<void(const NativeSharePlayEvent& /* event */)>
+  Func_void_NativeSharePlayEvent create_Func_void_NativeSharePlayEvent(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = EverythingPlayer::Func_void_NativeSharePlayEvent::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const NativeSharePlayEvent& event) mutable -> void {
+      swiftClosure.call(event);
+    };
+  }
+  
+  // pragma MARK: std::shared_ptr<HybridSharePlaySpec>
+  std::shared_ptr<HybridSharePlaySpec> create_std__shared_ptr_HybridSharePlaySpec_(void* NON_NULL swiftUnsafePointer) noexcept {
+    EverythingPlayer::HybridSharePlaySpec_cxx swiftPart = EverythingPlayer::HybridSharePlaySpec_cxx::fromUnsafe(swiftUnsafePointer);
+    return std::make_shared<margelo::nitro::everythingplayer::HybridSharePlaySpecSwift>(swiftPart);
+  }
+  void* NON_NULL get_std__shared_ptr_HybridSharePlaySpec_(std__shared_ptr_HybridSharePlaySpec_ cppType) {
+    std::shared_ptr<margelo::nitro::everythingplayer::HybridSharePlaySpecSwift> swiftWrapper = std::dynamic_pointer_cast<margelo::nitro::everythingplayer::HybridSharePlaySpecSwift>(cppType);
+    #ifdef NITRO_DEBUG
+    if (swiftWrapper == nullptr) [[unlikely]] {
+      throw std::runtime_error("Class \"HybridSharePlaySpec\" is not implemented in Swift!");
+    }
+    #endif
+    EverythingPlayer::HybridSharePlaySpec_cxx& swiftPart = swiftWrapper->getSwiftPart();
     return swiftPart.toUnsafe();
   }
   

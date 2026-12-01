@@ -1,8 +1,11 @@
 import {
   BRIDGE_GLOBAL,
   HOST_CHANNEL,
+  SHAREPLAY_CHANNEL,
+  SHAREPLAY_EVENT_CHANNEL,
   type HostBridge,
   type HostInfo,
+  type SharePlayWireEvent,
 } from '../shared'
 
 type NodeRequire = (id: string) => any
@@ -20,6 +23,8 @@ export interface FileStore {
   remove(path: string): Promise<void>
   mkdir(path: string): Promise<void>
   rename(from: string, to: string): Promise<void>
+  /** Every file under `path`, relative to the root. */
+  list(path: string): Promise<string[]>
 }
 
 export interface Host {
@@ -27,6 +32,8 @@ export interface Host {
   readonly managesHeaders: boolean
   fileUrl(path: string): string
   prepare(url: string, headers: Record<string, string>): Promise<void>
+  /** The main-process bridge, when `setupEverythingPlayer` is installed (needed for SharePlay). */
+  readonly bridge: HostBridge | undefined
 }
 
 function nodeRequire(): NodeRequire | undefined {
@@ -42,7 +49,15 @@ function findBridge(): HostBridge | undefined {
   try {
     const ipc = nodeRequire()?.('electron')?.ipcRenderer
     if (ipc && typeof ipc.invoke === 'function') {
-      return { invoke: (request) => ipc.invoke(HOST_CHANNEL, request) }
+      return {
+        invoke: (request) => ipc.invoke(HOST_CHANNEL, request),
+        sharePlay: (request) => ipc.invoke(SHAREPLAY_CHANNEL, request),
+        onSharePlayEvent: (listener) => {
+          const handler = (_event: unknown, payload: SharePlayWireEvent) => listener(payload)
+          ipc.on(SHAREPLAY_EVENT_CHANNEL, handler)
+          return () => ipc.removeListener(SHAREPLAY_EVENT_CHANNEL, handler)
+        },
+      }
     }
   } catch {}
   return undefined
@@ -101,6 +116,10 @@ class BridgeFileStore implements FileStore {
 
   async rename(from: string, to: string): Promise<void> {
     await this.bridge.invoke({ op: 'rename', from, to })
+  }
+
+  async list(path: string): Promise<string[]> {
+    return ((await this.bridge.invoke({ op: 'list', path })) as string[] | null) ?? []
   }
 }
 
@@ -169,6 +188,25 @@ class NodeFileStore implements FileStore {
     await this.fs.rm(this.absolute(to), { recursive: true, force: true })
     await this.fs.rename(this.absolute(from), this.absolute(to))
   }
+
+  async list(path: string): Promise<string[]> {
+    const out: string[] = []
+    const walk = async (relative: string) => {
+      let entries: { name: string; isDirectory(): boolean; isFile(): boolean }[]
+      try {
+        entries = await this.fs.readdir(this.absolute(relative), { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const e of entries) {
+        const child = relative ? `${relative}/${e.name}` : e.name
+        if (e.isDirectory()) await walk(child)
+        else if (e.isFile()) out.push(child)
+      }
+    }
+    await walk(path.split(/[\/]+/).filter(Boolean).join('/'))
+    return out
+  }
 }
 
 function defaultNodeRoot(require: NodeRequire): string {
@@ -191,7 +229,7 @@ class ElectronHost implements Host {
   private readonly urls = new Map<string, string>()
 
   constructor(
-    private readonly bridge: HostBridge | undefined,
+    readonly bridge: HostBridge | undefined,
     private readonly info: HostInfo | undefined,
     readonly files: FileStore | undefined
   ) {}

@@ -1,26 +1,60 @@
 {
   "$schema": "https://nitro.margelo.com/nitro.schema.json",
-  "cxxNamespace": ["everythingplayer"],
+  "cxxNamespace": [
+    "everythingplayer"
+  ],
   "ios": {
     "iosModuleName": "EverythingPlayer"
   },
   "android": {
-    "androidNamespace": ["everythingplayer"],
+    "androidNamespace": [
+      "everythingplayer"
+    ],
     "androidCxxLibName": "EverythingPlayer"
   },
   "autolinking": {
     "EverythingPlayer": {
-      "ios": { "language": "swift", "implementationClassName": "HybridEverythingPlayer" },
-      "android": { "language": "kotlin", "implementationClassName": "HybridEverythingPlayer" }
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridEverythingPlayer"
+      },
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridEverythingPlayer"
+      }
     },
     "DownloadManager": {
-      "ios": { "language": "swift", "implementationClassName": "HybridDownloadManager" },
-      "android": { "language": "kotlin", "implementationClassName": "HybridDownloadManager" }
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridDownloadManager"
+      },
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridDownloadManager"
+      }
     },
     "VideoSurface": {
-      "ios": { "language": "swift", "implementationClassName": "HybridVideoSurface" },
-      "android": { "language": "kotlin", "implementationClassName": "HybridVideoSurface" }
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridVideoSurface"
+      },
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridVideoSurface"
+      }
+    },
+    "SharePlay": {
+      "ios": {
+        "language": "swift",
+        "implementationClassName": "HybridSharePlay"
+      },
+      "android": {
+        "language": "kotlin",
+        "implementationClassName": "HybridSharePlay"
+      }
     }
   },
-  "ignorePaths": ["**/node_modules"]
+  "ignorePaths": [
+    "**/node_modules"
+  ]
 }

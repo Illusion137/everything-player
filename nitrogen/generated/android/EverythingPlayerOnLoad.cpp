@@ -27,6 +27,8 @@
 #include "JFunc_void_NativeVideoQualityState.hpp"
 #include "JFunc_std__shared_ptr_Promise_std__shared_ptr_Promise_std__string_____std__string.hpp"
 #include "JFunc_std__shared_ptr_Promise_std__shared_ptr_Promise_NativeReloadPlayerResponse_____std__string_NativeReloadPlaybackContext.hpp"
+#include "JHybridSharePlaySpec.hpp"
+#include "JFunc_void_NativeSharePlayEvent.hpp"
 #include "JHybridVideoSurfaceSpec.hpp"
 #include "views/JHybridVideoSurfaceStateUpdater.hpp"
 #include <NitroModules/DefaultConstructableObject.hpp>
@@ -63,6 +65,14 @@ struct JHybridVideoSurfaceSpecImpl: public jni::JavaClass<JHybridVideoSurfaceSpe
     return javaPart->getJHybridVideoSurfaceSpec();
   }
 };
+struct JHybridSharePlaySpecImpl: public jni::JavaClass<JHybridSharePlaySpecImpl, JHybridSharePlaySpec::JavaPart> {
+  static constexpr auto kJavaDescriptor = "Lcom/margelo/nitro/everythingplayer/HybridSharePlay;";
+  static std::shared_ptr<JHybridSharePlaySpec> create() {
+    static const auto constructorFn = javaClassStatic()->getConstructor<JHybridSharePlaySpecImpl::javaobject()>();
+    jni::local_ref<JHybridSharePlaySpec::JavaPart> javaPart = javaClassStatic()->newObject(constructorFn);
+    return javaPart->getJHybridSharePlaySpec();
+  }
+};
 
 void registerAllNatives() {
   using namespace margelo::nitro;
@@ -81,6 +91,8 @@ void registerAllNatives() {
   margelo::nitro::everythingplayer::JFunc_void_NativeVideoQualityState_cxx::registerNatives();
   margelo::nitro::everythingplayer::JFunc_std__shared_ptr_Promise_std__shared_ptr_Promise_std__string_____std__string_cxx::registerNatives();
   margelo::nitro::everythingplayer::JFunc_std__shared_ptr_Promise_std__shared_ptr_Promise_NativeReloadPlayerResponse_____std__string_NativeReloadPlaybackContext_cxx::registerNatives();
+  margelo::nitro::everythingplayer::JHybridSharePlaySpec::CxxPart::registerNatives();
+  margelo::nitro::everythingplayer::JFunc_void_NativeSharePlayEvent_cxx::registerNatives();
   margelo::nitro::everythingplayer::JHybridVideoSurfaceSpec::CxxPart::registerNatives();
   margelo::nitro::everythingplayer::views::JHybridVideoSurfaceStateUpdater::registerNatives();
 
@@ -101,6 +113,12 @@ void registerAllNatives() {
     "VideoSurface",
     []() -> std::shared_ptr<HybridObject> {
       return JHybridVideoSurfaceSpecImpl::create();
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "SharePlay",
+    []() -> std::shared_ptr<HybridObject> {
+      return JHybridSharePlaySpecImpl::create();
     }
   );
 }

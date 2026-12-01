@@ -466,3 +466,78 @@ final class EPErrorBox: @unchecked Sendable {
     return error
   }
 }
+
+// MARK: - SharePlay bundles
+
+struct EPMediaBundleFile {
+  /// Path relative to the downloads directory.
+  var name: String
+  var url: URL
+  var size: Int64
+}
+
+extension EPDownloads {
+  /// Every file that makes up a completed download, so it can be sent to SharePlay peers.
+  func exportBundle(_ trackId: String) -> (record: String, files: [EPMediaBundleFile])? {
+    guard let r = record(trackId), r.state == .completed, let audio = r.audioPath else { return nil }
+    let fm = FileManager.default
+    var names: [String] = []
+    for path in [audio, r.videoPath].compactMap({ $0 }) {
+      if path.hasPrefix("/") || path.hasPrefix("~/") { return nil }
+      if path.contains("/") {
+        let folder = String(path.split(separator: "/")[0])
+        let base = directory.appendingPathComponent(folder, isDirectory: true)
+        guard let walker = fm.enumerator(at: base, includingPropertiesForKeys: [.isRegularFileKey]) else { return nil }
+        for case let file as URL in walker where (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+          let relative = file.standardizedFileURL.path.replacingOccurrences(of: base.standardizedFileURL.path + "/", with: "")
+          names.append(folder + "/" + relative)
+        }
+      } else {
+        names.append(path)
+      }
+    }
+    var files: [EPMediaBundleFile] = []
+    for name in Set(names) {
+      let url = directory.appendingPathComponent(name)
+      guard let size = (try? fm.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value else {
+        if name == audio { return nil }
+        continue
+      }
+      files.append(EPMediaBundleFile(name: name, url: url, size: size))
+    }
+    guard let data = try? JSONEncoder().encode(r), let json = String(data: data, encoding: .utf8) else { return nil }
+    return (json, files)
+  }
+
+  /// Install files received over SharePlay as a completed download of `track`.
+  func importBundle(track: EPTrack, record json: String, files: [(name: String, path: String)]) throws {
+    guard let data = json.data(using: .utf8) else { throw EPError(.unknown, "Invalid SharePlay record") }
+    let sent = try JSONDecoder().decode(EPDownloadRecord.self, from: data)
+    let fm = FileManager.default
+    var total: Int64 = 0
+    for f in files {
+      guard !f.name.hasPrefix("/"), !f.name.split(separator: "/").contains("..") else {
+        throw EPError(.unknown, "Invalid file name \(f.name)")
+      }
+      let dest = directory.appendingPathComponent(f.name)
+      try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try? fm.removeItem(at: dest)
+      try fm.moveItem(at: URL(fileURLWithPath: f.path), to: dest)
+      total += (try? fm.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.int64Value ?? 0
+    }
+    ensureLoaded()
+    var rec = EPDownloadRecord(trackId: track.id, track: track, state: .completed)
+    rec.progress = 1
+    rec.bytesDownloaded = total
+    rec.totalBytes = total
+    rec.audioPath = sent.audioPath
+    rec.videoPath = sent.videoPath
+    rec.audioIsOpus = sent.audioIsOpus
+    rec.includeVideo = sent.includeVideo
+    lock.lock()
+    records[track.id] = rec
+    lock.unlock()
+    persist()
+    onChanged?(rec)
+  }
+}

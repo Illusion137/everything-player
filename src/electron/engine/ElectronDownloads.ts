@@ -3,6 +3,7 @@ import type {
   NativeDownloadOptions,
   NativeDownloadState,
 } from '../../specs/DownloadManager.nitro'
+import type { NativeMediaBundle, NativeMediaFile } from '../../specs/SharePlay.nitro'
 import type {
   NativeTrack,
   NativeVideoQualityRange,
@@ -481,6 +482,66 @@ export class ElectronDownloads implements DownloadBackend {
 
   setOnDownloadChanged(callback: (download: NativeDownload) => void): void {
     this.onChanged = callback
+  }
+
+  /** Every file that makes up a completed download, for SharePlay. */
+  async exportBundle(trackId: string): Promise<NativeMediaBundle | undefined> {
+    await this.ready
+    const r = this.records.get(trackId)
+    const files = this.host?.files
+    if (!r || r.state !== 'completed' || !r.audioPath || !files) return undefined
+    const names = new Set<string>()
+    for (const p of [r.audioPath, r.videoPath]) {
+      if (!p) continue
+      if (r.kind === 'hls' && p.includes('/')) {
+        for (const f of await files.list(p.split('/')[0]!)) names.add(f)
+      } else {
+        names.add(p)
+        if (r.kind === 'sabr') names.add(indexPathFor(p))
+      }
+    }
+    const out: NativeMediaFile[] = []
+    for (const name of names) {
+      const stat = await files.stat(name)
+      if (!stat) {
+        if (name === r.audioPath) return undefined
+        continue
+      }
+      out.push({ name, path: files.absolute(name), size: stat.size })
+    }
+    return { trackId, record: JSON.stringify(r), files: out }
+  }
+
+  /** Install files received over SharePlay (already inside the downloads root) as a completed download. */
+  async importBundle(track: NativeTrack, recordJson: string, received: NativeMediaFile[]): Promise<NativeTrack> {
+    await this.ready
+    const files = this.files()
+    const sent = JSON.parse(recordJson) as DownloadRecord
+    const root = files.root.replace(/\\/g, '/').replace(/\/+$/, '')
+    for (const f of received) {
+      const absolute = f.path.replace(/\\/g, '/')
+      if (!absolute.toLowerCase().startsWith(root.toLowerCase() + '/')) {
+        throw new EPError('unknown', `Received file is outside the downloads directory: ${f.path}`)
+      }
+      if (f.name.split('/').some((part) => part === '..')) throw new EPError('unknown', 'Invalid file name')
+      await files.rename(absolute.slice(root.length + 1), f.name)
+    }
+    const record: DownloadRecord = {
+      trackId: track.id,
+      track: { ...track },
+      state: 'completed',
+      progress: 1,
+      bytesDownloaded: received.reduce((n, f) => n + f.size, 0),
+      totalBytes: received.reduce((n, f) => n + f.size, 0),
+      kind: sent.kind,
+      audioPath: sent.audioPath,
+      videoPath: sent.videoPath,
+      includeVideo: sent.includeVideo,
+    }
+    this.records.set(track.id, record)
+    this.persist(true)
+    this.onChanged?.(this.toNative(record))
+    return track
   }
 }
 

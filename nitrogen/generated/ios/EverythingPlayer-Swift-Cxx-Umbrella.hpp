@@ -12,6 +12,8 @@
 namespace margelo::nitro::everythingplayer { class HybridDownloadManagerSpec; }
 // Forward declaration of `HybridEverythingPlayerSpec` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { class HybridEverythingPlayerSpec; }
+// Forward declaration of `HybridSharePlaySpec` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { class HybridSharePlaySpec; }
 // Forward declaration of `HybridVideoSurfaceSpec` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { class HybridVideoSurfaceSpec; }
 // Forward declaration of `NativeActiveTrackChangedEvent` to properly resolve imports.
@@ -30,6 +32,10 @@ namespace margelo::nitro::everythingplayer { struct NativeDownloadOptions; }
 namespace margelo::nitro::everythingplayer { enum class NativeDownloadState; }
 // Forward declaration of `NativeDownload` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { struct NativeDownload; }
+// Forward declaration of `NativeMediaBundle` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { struct NativeMediaBundle; }
+// Forward declaration of `NativeMediaFile` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { struct NativeMediaFile; }
 // Forward declaration of `NativePlaybackError` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { struct NativePlaybackError; }
 // Forward declaration of `NativePlaybackStateEvent` to properly resolve imports.
@@ -62,6 +68,14 @@ namespace margelo::nitro::everythingplayer { struct NativeSabrFormat; }
 namespace margelo::nitro::everythingplayer { struct NativeSabrInfo; }
 // Forward declaration of `NativeSetupOptions` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { struct NativeSetupOptions; }
+// Forward declaration of `NativeSharePlayEventType` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { enum class NativeSharePlayEventType; }
+// Forward declaration of `NativeSharePlayEvent` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { struct NativeSharePlayEvent; }
+// Forward declaration of `NativeSharePlayPeerState` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { enum class NativeSharePlayPeerState; }
+// Forward declaration of `NativeSharePlayRole` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { enum class NativeSharePlayRole; }
 // Forward declaration of `NativeSourceType` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { enum class NativeSourceType; }
 // Forward declaration of `NativeState` to properly resolve imports.
@@ -80,6 +94,7 @@ namespace margelo::nitro::everythingplayer { struct NativeVideoQuality; }
 // Include C++ defined types
 #include "HybridDownloadManagerSpec.hpp"
 #include "HybridEverythingPlayerSpec.hpp"
+#include "HybridSharePlaySpec.hpp"
 #include "HybridVideoSurfaceSpec.hpp"
 #include "NativeActiveTrackChangedEvent.hpp"
 #include "NativeAppKilledPlaybackBehavior.hpp"
@@ -89,6 +104,8 @@ namespace margelo::nitro::everythingplayer { struct NativeVideoQuality; }
 #include "NativeDownload.hpp"
 #include "NativeDownloadOptions.hpp"
 #include "NativeDownloadState.hpp"
+#include "NativeMediaBundle.hpp"
+#include "NativeMediaFile.hpp"
 #include "NativePlaybackError.hpp"
 #include "NativePlaybackStateEvent.hpp"
 #include "NativeProgress.hpp"
@@ -105,6 +122,10 @@ namespace margelo::nitro::everythingplayer { struct NativeVideoQuality; }
 #include "NativeSabrFormat.hpp"
 #include "NativeSabrInfo.hpp"
 #include "NativeSetupOptions.hpp"
+#include "NativeSharePlayEvent.hpp"
+#include "NativeSharePlayEventType.hpp"
+#include "NativeSharePlayPeerState.hpp"
+#include "NativeSharePlayRole.hpp"
 #include "NativeSourceType.hpp"
 #include "NativeState.hpp"
 #include "NativeTrack.hpp"
@@ -136,6 +157,8 @@ namespace margelo::nitro::everythingplayer { struct NativeVideoQuality; }
 namespace EverythingPlayer { class HybridDownloadManagerSpec_cxx; }
 // Forward declaration of `HybridEverythingPlayerSpec_cxx` to properly resolve imports.
 namespace EverythingPlayer { class HybridEverythingPlayerSpec_cxx; }
+// Forward declaration of `HybridSharePlaySpec_cxx` to properly resolve imports.
+namespace EverythingPlayer { class HybridSharePlaySpec_cxx; }
 // Forward declaration of `HybridVideoSurfaceSpec_cxx` to properly resolve imports.
 namespace EverythingPlayer { class HybridVideoSurfaceSpec_cxx; }
 

@@ -22,7 +22,7 @@ Pod::Spec.new do |s|
   ]
   s.public_header_files = ["ios/Vendor/Copus/include/*.h"]
 
-  s.frameworks = ["AVFoundation", "MediaPlayer", "VideoToolbox", "CoreMedia", "CoreVideo", "QuartzCore"]
+  s.frameworks = ["AVFoundation", "MediaPlayer", "VideoToolbox", "CoreMedia", "CoreVideo", "QuartzCore", "MultipeerConnectivity"]
 
   s.pod_target_xcconfig = {
     "HEADER_SEARCH_PATHS" => [

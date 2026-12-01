@@ -12,6 +12,8 @@
 namespace margelo::nitro::everythingplayer { class HybridDownloadManagerSpec; }
 // Forward declaration of `HybridEverythingPlayerSpec` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { class HybridEverythingPlayerSpec; }
+// Forward declaration of `HybridSharePlaySpec` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { class HybridSharePlaySpec; }
 // Forward declaration of `HybridVideoSurfaceSpec` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { class HybridVideoSurfaceSpec; }
 // Forward declaration of `NativeActiveTrackChangedEvent` to properly resolve imports.
@@ -24,6 +26,10 @@ namespace margelo::nitro::everythingplayer { enum class NativeCapability; }
 namespace margelo::nitro::everythingplayer { enum class NativeDownloadState; }
 // Forward declaration of `NativeDownload` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { struct NativeDownload; }
+// Forward declaration of `NativeMediaBundle` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { struct NativeMediaBundle; }
+// Forward declaration of `NativeMediaFile` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { struct NativeMediaFile; }
 // Forward declaration of `NativePlaybackError` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { struct NativePlaybackError; }
 // Forward declaration of `NativePlaybackStateEvent` to properly resolve imports.
@@ -54,6 +60,12 @@ namespace margelo::nitro::everythingplayer { struct NativeSabrClientInfo; }
 namespace margelo::nitro::everythingplayer { struct NativeSabrFormat; }
 // Forward declaration of `NativeSabrInfo` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { struct NativeSabrInfo; }
+// Forward declaration of `NativeSharePlayEventType` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { enum class NativeSharePlayEventType; }
+// Forward declaration of `NativeSharePlayEvent` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { struct NativeSharePlayEvent; }
+// Forward declaration of `NativeSharePlayPeerState` to properly resolve imports.
+namespace margelo::nitro::everythingplayer { enum class NativeSharePlayPeerState; }
 // Forward declaration of `NativeSourceType` to properly resolve imports.
 namespace margelo::nitro::everythingplayer { enum class NativeSourceType; }
 // Forward declaration of `NativeState` to properly resolve imports.
@@ -72,18 +84,23 @@ namespace margelo::nitro::everythingplayer { struct NativeVideoQuality; }
 namespace EverythingPlayer { class HybridDownloadManagerSpec_cxx; }
 // Forward declaration of `HybridEverythingPlayerSpec_cxx` to properly resolve imports.
 namespace EverythingPlayer { class HybridEverythingPlayerSpec_cxx; }
+// Forward declaration of `HybridSharePlaySpec_cxx` to properly resolve imports.
+namespace EverythingPlayer { class HybridSharePlaySpec_cxx; }
 // Forward declaration of `HybridVideoSurfaceSpec_cxx` to properly resolve imports.
 namespace EverythingPlayer { class HybridVideoSurfaceSpec_cxx; }
 
 // Include C++ defined types
 #include "HybridDownloadManagerSpec.hpp"
 #include "HybridEverythingPlayerSpec.hpp"
+#include "HybridSharePlaySpec.hpp"
 #include "HybridVideoSurfaceSpec.hpp"
 #include "NativeActiveTrackChangedEvent.hpp"
 #include "NativeAppKilledPlaybackBehavior.hpp"
 #include "NativeCapability.hpp"
 #include "NativeDownload.hpp"
 #include "NativeDownloadState.hpp"
+#include "NativeMediaBundle.hpp"
+#include "NativeMediaFile.hpp"
 #include "NativePlaybackError.hpp"
 #include "NativePlaybackStateEvent.hpp"
 #include "NativeProgress.hpp"
@@ -99,6 +116,9 @@ namespace EverythingPlayer { class HybridVideoSurfaceSpec_cxx; }
 #include "NativeSabrClientInfo.hpp"
 #include "NativeSabrFormat.hpp"
 #include "NativeSabrInfo.hpp"
+#include "NativeSharePlayEvent.hpp"
+#include "NativeSharePlayEventType.hpp"
+#include "NativeSharePlayPeerState.hpp"
 #include "NativeSourceType.hpp"
 #include "NativeState.hpp"
 #include "NativeTrack.hpp"
@@ -970,6 +990,167 @@ namespace margelo::nitro::everythingplayer::bridge::swift {
   }
   inline Result_std__optional_NativeSourceType__ create_Result_std__optional_NativeSourceType__(const std::exception_ptr& error) noexcept {
     return Result<std::optional<NativeSourceType>>::withError(error);
+  }
+  
+  // pragma MARK: std::vector<NativeMediaFile>
+  /**
+   * Specialized version of `std::vector<NativeMediaFile>`.
+   */
+  using std__vector_NativeMediaFile_ = std::vector<NativeMediaFile>;
+  inline std::vector<NativeMediaFile> create_std__vector_NativeMediaFile_(size_t size) noexcept {
+    std::vector<NativeMediaFile> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
+  // pragma MARK: std::optional<NativeMediaBundle>
+  /**
+   * Specialized version of `std::optional<NativeMediaBundle>`.
+   */
+  using std__optional_NativeMediaBundle_ = std::optional<NativeMediaBundle>;
+  inline std::optional<NativeMediaBundle> create_std__optional_NativeMediaBundle_(const NativeMediaBundle& value) noexcept {
+    return std::optional<NativeMediaBundle>(value);
+  }
+  inline bool has_value_std__optional_NativeMediaBundle_(const std::optional<NativeMediaBundle>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline NativeMediaBundle get_std__optional_NativeMediaBundle_(const std::optional<NativeMediaBundle>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::shared_ptr<Promise<std::optional<NativeMediaBundle>>>
+  /**
+   * Specialized version of `std::shared_ptr<Promise<std::optional<NativeMediaBundle>>>`.
+   */
+  using std__shared_ptr_Promise_std__optional_NativeMediaBundle___ = std::shared_ptr<Promise<std::optional<NativeMediaBundle>>>;
+  inline std::shared_ptr<Promise<std::optional<NativeMediaBundle>>> create_std__shared_ptr_Promise_std__optional_NativeMediaBundle___() noexcept {
+    return Promise<std::optional<NativeMediaBundle>>::create();
+  }
+  inline PromiseHolder<std::optional<NativeMediaBundle>> wrap_std__shared_ptr_Promise_std__optional_NativeMediaBundle___(std::shared_ptr<Promise<std::optional<NativeMediaBundle>>> promise) noexcept {
+    return PromiseHolder<std::optional<NativeMediaBundle>>(std::move(promise));
+  }
+  
+  // pragma MARK: std::function<void(const std::optional<NativeMediaBundle>& /* result */)>
+  /**
+   * Specialized version of `std::function<void(const std::optional<NativeMediaBundle>&)>`.
+   */
+  using Func_void_std__optional_NativeMediaBundle_ = std::function<void(const std::optional<NativeMediaBundle>& /* result */)>;
+  /**
+   * Wrapper class for a `std::function<void(const std::optional<NativeMediaBundle>& / * result * /)>`, this can be used from Swift.
+   */
+  class Func_void_std__optional_NativeMediaBundle__Wrapper final {
+  public:
+    explicit Func_void_std__optional_NativeMediaBundle__Wrapper(std::function<void(const std::optional<NativeMediaBundle>& /* result */)>&& func): _function(std::make_unique<std::function<void(const std::optional<NativeMediaBundle>& /* result */)>>(std::move(func))) {}
+    inline void call(std::optional<NativeMediaBundle> result) const noexcept {
+      _function->operator()(result);
+    }
+  private:
+    std::unique_ptr<std::function<void(const std::optional<NativeMediaBundle>& /* result */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_std__optional_NativeMediaBundle_ create_Func_void_std__optional_NativeMediaBundle_(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_std__optional_NativeMediaBundle__Wrapper wrap_Func_void_std__optional_NativeMediaBundle_(Func_void_std__optional_NativeMediaBundle_ value) noexcept {
+    return Func_void_std__optional_NativeMediaBundle__Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::shared_ptr<Promise<NativeTrack>>
+  /**
+   * Specialized version of `std::shared_ptr<Promise<NativeTrack>>`.
+   */
+  using std__shared_ptr_Promise_NativeTrack__ = std::shared_ptr<Promise<NativeTrack>>;
+  inline std::shared_ptr<Promise<NativeTrack>> create_std__shared_ptr_Promise_NativeTrack__() noexcept {
+    return Promise<NativeTrack>::create();
+  }
+  inline PromiseHolder<NativeTrack> wrap_std__shared_ptr_Promise_NativeTrack__(std::shared_ptr<Promise<NativeTrack>> promise) noexcept {
+    return PromiseHolder<NativeTrack>(std::move(promise));
+  }
+  
+  // pragma MARK: std::function<void(const NativeTrack& /* result */)>
+  /**
+   * Specialized version of `std::function<void(const NativeTrack&)>`.
+   */
+  using Func_void_NativeTrack = std::function<void(const NativeTrack& /* result */)>;
+  /**
+   * Wrapper class for a `std::function<void(const NativeTrack& / * result * /)>`, this can be used from Swift.
+   */
+  class Func_void_NativeTrack_Wrapper final {
+  public:
+    explicit Func_void_NativeTrack_Wrapper(std::function<void(const NativeTrack& /* result */)>&& func): _function(std::make_unique<std::function<void(const NativeTrack& /* result */)>>(std::move(func))) {}
+    inline void call(NativeTrack result) const noexcept {
+      _function->operator()(result);
+    }
+  private:
+    std::unique_ptr<std::function<void(const NativeTrack& /* result */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_NativeTrack create_Func_void_NativeTrack(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_NativeTrack_Wrapper wrap_Func_void_NativeTrack(Func_void_NativeTrack value) noexcept {
+    return Func_void_NativeTrack_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::optional<NativeSharePlayPeerState>
+  /**
+   * Specialized version of `std::optional<NativeSharePlayPeerState>`.
+   */
+  using std__optional_NativeSharePlayPeerState_ = std::optional<NativeSharePlayPeerState>;
+  inline std::optional<NativeSharePlayPeerState> create_std__optional_NativeSharePlayPeerState_(const NativeSharePlayPeerState& value) noexcept {
+    return std::optional<NativeSharePlayPeerState>(value);
+  }
+  inline bool has_value_std__optional_NativeSharePlayPeerState_(const std::optional<NativeSharePlayPeerState>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline NativeSharePlayPeerState get_std__optional_NativeSharePlayPeerState_(const std::optional<NativeSharePlayPeerState>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::function<void(const NativeSharePlayEvent& /* event */)>
+  /**
+   * Specialized version of `std::function<void(const NativeSharePlayEvent&)>`.
+   */
+  using Func_void_NativeSharePlayEvent = std::function<void(const NativeSharePlayEvent& /* event */)>;
+  /**
+   * Wrapper class for a `std::function<void(const NativeSharePlayEvent& / * event * /)>`, this can be used from Swift.
+   */
+  class Func_void_NativeSharePlayEvent_Wrapper final {
+  public:
+    explicit Func_void_NativeSharePlayEvent_Wrapper(std::function<void(const NativeSharePlayEvent& /* event */)>&& func): _function(std::make_unique<std::function<void(const NativeSharePlayEvent& /* event */)>>(std::move(func))) {}
+    inline void call(NativeSharePlayEvent event) const noexcept {
+      _function->operator()(event);
+    }
+  private:
+    std::unique_ptr<std::function<void(const NativeSharePlayEvent& /* event */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_NativeSharePlayEvent create_Func_void_NativeSharePlayEvent(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_NativeSharePlayEvent_Wrapper wrap_Func_void_NativeSharePlayEvent(Func_void_NativeSharePlayEvent value) noexcept {
+    return Func_void_NativeSharePlayEvent_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::shared_ptr<HybridSharePlaySpec>
+  /**
+   * Specialized version of `std::shared_ptr<HybridSharePlaySpec>`.
+   */
+  using std__shared_ptr_HybridSharePlaySpec_ = std::shared_ptr<HybridSharePlaySpec>;
+  std::shared_ptr<HybridSharePlaySpec> create_std__shared_ptr_HybridSharePlaySpec_(void* NON_NULL swiftUnsafePointer) noexcept;
+  void* NON_NULL get_std__shared_ptr_HybridSharePlaySpec_(std__shared_ptr_HybridSharePlaySpec_ cppType);
+  
+  // pragma MARK: std::weak_ptr<HybridSharePlaySpec>
+  using std__weak_ptr_HybridSharePlaySpec_ = std::weak_ptr<HybridSharePlaySpec>;
+  inline std__weak_ptr_HybridSharePlaySpec_ weakify_std__shared_ptr_HybridSharePlaySpec_(const std::shared_ptr<HybridSharePlaySpec>& strong) noexcept { return strong; }
+  
+  // pragma MARK: Result<std::shared_ptr<Promise<std::optional<NativeMediaBundle>>>>
+  using Result_std__shared_ptr_Promise_std__optional_NativeMediaBundle____ = Result<std::shared_ptr<Promise<std::optional<NativeMediaBundle>>>>;
+  inline Result_std__shared_ptr_Promise_std__optional_NativeMediaBundle____ create_Result_std__shared_ptr_Promise_std__optional_NativeMediaBundle____(const std::shared_ptr<Promise<std::optional<NativeMediaBundle>>>& value) noexcept {
+    return Result<std::shared_ptr<Promise<std::optional<NativeMediaBundle>>>>::withValue(value);
+  }
+  inline Result_std__shared_ptr_Promise_std__optional_NativeMediaBundle____ create_Result_std__shared_ptr_Promise_std__optional_NativeMediaBundle____(const std::exception_ptr& error) noexcept {
+    return Result<std::shared_ptr<Promise<std::optional<NativeMediaBundle>>>>::withError(error);
+  }
+  
+  // pragma MARK: Result<std::shared_ptr<Promise<NativeTrack>>>
+  using Result_std__shared_ptr_Promise_NativeTrack___ = Result<std::shared_ptr<Promise<NativeTrack>>>;
+  inline Result_std__shared_ptr_Promise_NativeTrack___ create_Result_std__shared_ptr_Promise_NativeTrack___(const std::shared_ptr<Promise<NativeTrack>>& value) noexcept {
+    return Result<std::shared_ptr<Promise<NativeTrack>>>::withValue(value);
+  }
+  inline Result_std__shared_ptr_Promise_NativeTrack___ create_Result_std__shared_ptr_Promise_NativeTrack___(const std::exception_ptr& error) noexcept {
+    return Result<std::shared_ptr<Promise<NativeTrack>>>::withError(error);
   }
   
   // pragma MARK: std::optional<NativeResizeMode>
