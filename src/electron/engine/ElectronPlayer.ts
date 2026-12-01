@@ -698,6 +698,10 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     const next = this.secondary
     if (!next) return
     const glideFrom = this.mixPlan ? next.rate : undefined
+    // Not mid-crossfade: the preloaded track may have been cued muted (DJ beat analysis
+    // plays up to MIX.cue seconds of its intro), so rewind it before it becomes audible.
+    const rewind = !this.fading
+    if (rewind) this.cueing = false
     const old = this.primary
     this.primary = next
     this.secondary = undefined
@@ -707,6 +711,11 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     old?.teardown()
     next.volume = this.volumeValue
     next.bassCut = 0
+    if (rewind) {
+      next.rate = this.rateValue
+      const start = trimStart(next.track)
+      if (Math.abs(next.currentTime - start) > 0.05) next.seek(start)
+    }
     this.rateGlide =
       glideFrom !== undefined && glideFrom !== this.rateValue ? { from: glideFrom, start: next.currentTime } : undefined
     this.updateVideoSource()

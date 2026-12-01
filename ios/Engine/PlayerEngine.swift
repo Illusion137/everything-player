@@ -614,6 +614,10 @@ final class EPPlayerEngine: EPPipelineDelegate {
   private func promoteSecondary(lastIndex: Int?, lastId: String?, lastPosition: Double, newIndex: Int) {
     guard let next = secondary else { return }
     let glideFrom: Float? = mixPlan != nil ? next.rate : nil
+    // Not mid-crossfade: the preloaded track may have been cued muted (DJ beat analysis
+    // plays up to EPMix.cue seconds of its intro), so rewind it before it becomes audible.
+    let rewind = !fading
+    if rewind { cueing = false }
     let old: EPPipeline? = locked {
       let o = primary
       primary = next
@@ -627,6 +631,11 @@ final class EPPlayerEngine: EPPipelineDelegate {
     old?.teardown()
     next.volume = locked { volumeValue }
     next.bassCut = 0
+    if rewind {
+      next.rate = locked { rateValue }
+      let start = next.track.trimStart
+      if Swift.abs(next.currentTime - start) > 0.05 { next.seek(to: start) }
+    }
     if let glideFrom, glideFrom != locked({ rateValue }) {
       rateGlide = EPRateGlide(from: glideFrom, start: next.currentTime)
     } else {

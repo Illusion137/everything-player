@@ -626,6 +626,10 @@ object EPPlayerEngine : EPPipelineDelegate {
   private fun promoteSecondary(lastIndex: Int?, lastId: String?, lastPosition: Double, newIndex: Int) {
     val next = secondary ?: return
     val glideFrom = if (mixPlan != null) next.rate else null
+    // Not mid-crossfade: the preloaded track may have been cued muted (DJ beat analysis
+    // plays up to EPMix.CUE seconds of its intro), so rewind it before it becomes audible.
+    val rewind = !fading
+    if (rewind) cueing = false
     val old = primary
     primary = next
     activePipeline = next
@@ -639,6 +643,11 @@ object EPPlayerEngine : EPPipelineDelegate {
     old?.teardown()
     next.volume = locked { volume }
     next.bassCut = 0f
+    if (rewind) {
+      next.rate = locked { rate }
+      val start = next.track.trimStart
+      if (abs(next.currentTime - start) > 0.05) next.seek(start)
+    }
     rateGlide = if (glideFrom != null && glideFrom != locked { rate }) EPRateGlide(glideFrom, next.currentTime) else null
     next.attachVideo()
     if (isPlayWhenReady()) next.play()
