@@ -18,7 +18,7 @@ public extension NativeTrack {
   /**
    * Create a new instance of `NativeTrack`.
    */
-  init(id: String, title: String, artist: String, album: String?, artwork: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Dictionary<String, String>?, deferred: Bool?) {
+  init(id: String, title: String, artist: String, album: String?, artwork: String?, animatedArtwork: String?, animatedArtworkTall: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Dictionary<String, String>?, deferred: Bool?) {
     self.init(std.string(id), std.string(title), std.string(artist), { () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = album {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
@@ -27,6 +27,18 @@ public extension NativeTrack {
       }
     }(), { () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = artwork {
+        return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_std__string_ in
+      if let __unwrappedValue = animatedArtwork {
+        return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_std__string_ in
+      if let __unwrappedValue = animatedArtworkTall {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
       } else {
         return .init()
@@ -126,6 +138,30 @@ public extension NativeTrack {
     return { () -> String? in
       if bridge.has_value_std__optional_std__string_(self.__artwork) {
         let __unwrapped = bridge.get_std__optional_std__string_(self.__artwork)
+        return String(__unwrapped)
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var animatedArtwork: String? {
+    return { () -> String? in
+      if bridge.has_value_std__optional_std__string_(self.__animatedArtwork) {
+        let __unwrapped = bridge.get_std__optional_std__string_(self.__animatedArtwork)
+        return String(__unwrapped)
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var animatedArtworkTall: String? {
+    return { () -> String? in
+      if bridge.has_value_std__optional_std__string_(self.__animatedArtworkTall) {
+        let __unwrapped = bridge.get_std__optional_std__string_(self.__animatedArtworkTall)
         return String(__unwrapped)
       } else {
         return nil

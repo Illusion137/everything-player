@@ -35,6 +35,12 @@ data class NativeTrack(
   val artwork: String?,
   @DoNotStrip
   @Keep
+  val animatedArtwork: String?,
+  @DoNotStrip
+  @Keep
+  val animatedArtworkTall: String?,
+  @DoNotStrip
+  @Keep
   val duration: Double?,
   @DoNotStrip
   @Keep
@@ -71,6 +77,8 @@ data class NativeTrack(
       && Objects.deepEquals(this.artist, other.artist)
       && Objects.deepEquals(this.album, other.album)
       && Objects.deepEquals(this.artwork, other.artwork)
+      && Objects.deepEquals(this.animatedArtwork, other.animatedArtwork)
+      && Objects.deepEquals(this.animatedArtworkTall, other.animatedArtworkTall)
       && Objects.deepEquals(this.duration, other.duration)
       && Objects.deepEquals(this.startTime, other.startTime)
       && Objects.deepEquals(this.endTime, other.endTime)
@@ -89,6 +97,8 @@ data class NativeTrack(
       artist,
       album,
       artwork,
+      animatedArtwork,
+      animatedArtworkTall,
       duration,
       startTime,
       endTime,
@@ -109,8 +119,8 @@ data class NativeTrack(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(id: String, title: String, artist: String, album: String?, artwork: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Map<String, String>?, deferred: Boolean?): NativeTrack {
-      return NativeTrack(id, title, artist, album, artwork, duration, startTime, endTime, url, sabr, userAgent, contentType, headers, deferred)
+    private fun fromCpp(id: String, title: String, artist: String, album: String?, artwork: String?, animatedArtwork: String?, animatedArtworkTall: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Map<String, String>?, deferred: Boolean?): NativeTrack {
+      return NativeTrack(id, title, artist, album, artwork, animatedArtwork, animatedArtworkTall, duration, startTime, endTime, url, sabr, userAgent, contentType, headers, deferred)
     }
   }
 }

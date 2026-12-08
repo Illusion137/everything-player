@@ -48,6 +48,8 @@ namespace margelo::nitro::everythingplayer {
     std::string artist     SWIFT_PRIVATE;
     std::optional<std::string> album     SWIFT_PRIVATE;
     std::optional<std::string> artwork     SWIFT_PRIVATE;
+    std::optional<std::string> animatedArtwork     SWIFT_PRIVATE;
+    std::optional<std::string> animatedArtworkTall     SWIFT_PRIVATE;
     std::optional<double> duration     SWIFT_PRIVATE;
     std::optional<double> startTime     SWIFT_PRIVATE;
     std::optional<double> endTime     SWIFT_PRIVATE;
@@ -60,7 +62,7 @@ namespace margelo::nitro::everythingplayer {
 
   public:
     NativeTrack() = default;
-    explicit NativeTrack(std::string id, std::string title, std::string artist, std::optional<std::string> album, std::optional<std::string> artwork, std::optional<double> duration, std::optional<double> startTime, std::optional<double> endTime, std::optional<std::string> url, std::optional<NativeSabrInfo> sabr, std::optional<std::string> userAgent, std::optional<std::string> contentType, std::optional<std::unordered_map<std::string, std::string>> headers, std::optional<bool> deferred): id(id), title(title), artist(artist), album(album), artwork(artwork), duration(duration), startTime(startTime), endTime(endTime), url(url), sabr(sabr), userAgent(userAgent), contentType(contentType), headers(headers), deferred(deferred) {}
+    explicit NativeTrack(std::string id, std::string title, std::string artist, std::optional<std::string> album, std::optional<std::string> artwork, std::optional<std::string> animatedArtwork, std::optional<std::string> animatedArtworkTall, std::optional<double> duration, std::optional<double> startTime, std::optional<double> endTime, std::optional<std::string> url, std::optional<NativeSabrInfo> sabr, std::optional<std::string> userAgent, std::optional<std::string> contentType, std::optional<std::unordered_map<std::string, std::string>> headers, std::optional<bool> deferred): id(id), title(title), artist(artist), album(album), artwork(artwork), animatedArtwork(animatedArtwork), animatedArtworkTall(animatedArtworkTall), duration(duration), startTime(startTime), endTime(endTime), url(url), sabr(sabr), userAgent(userAgent), contentType(contentType), headers(headers), deferred(deferred) {}
 
   public:
     friend bool operator==(const NativeTrack& lhs, const NativeTrack& rhs) = default;
@@ -81,6 +83,8 @@ namespace margelo::nitro {
         JSIConverter<std::string>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "artist"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "album"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "artwork"))),
+        JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "animatedArtwork"))),
+        JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "animatedArtworkTall"))),
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "duration"))),
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "startTime"))),
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "endTime"))),
@@ -99,6 +103,8 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "artist"), JSIConverter<std::string>::toJSI(runtime, arg.artist));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "album"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.album));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "artwork"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.artwork));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "animatedArtwork"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.animatedArtwork));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "animatedArtworkTall"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.animatedArtworkTall));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "duration"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.duration));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "startTime"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.startTime));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "endTime"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.endTime));
@@ -123,6 +129,8 @@ namespace margelo::nitro {
       if (!JSIConverter<std::string>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "artist")))) return false;
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "album")))) return false;
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "artwork")))) return false;
+      if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "animatedArtwork")))) return false;
+      if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "animatedArtworkTall")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "duration")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "startTime")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "endTime")))) return false;

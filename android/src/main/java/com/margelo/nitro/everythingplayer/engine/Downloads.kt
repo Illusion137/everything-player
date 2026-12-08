@@ -257,6 +257,8 @@ object EPDownloads : DownloadManager.Listener {
     put("artist", track.artist)
     put("album", track.album)
     put("artwork", track.artwork)
+    put("animatedArtwork", track.animatedArtwork)
+    put("animatedArtworkTall", track.animatedArtworkTall)
     track.duration?.let { put("duration", it) }
     track.startTime?.let { put("startTime", it) }
     track.endTime?.let { put("endTime", it) }
@@ -278,6 +280,8 @@ object EPDownloads : DownloadManager.Listener {
       artist = str("artist") ?: "",
       album = str("album"),
       artwork = str("artwork"),
+      animatedArtwork = str("animatedArtwork"),
+      animatedArtworkTall = str("animatedArtworkTall"),
       duration = dbl("duration"),
       startTime = dbl("startTime"),
       endTime = dbl("endTime"),

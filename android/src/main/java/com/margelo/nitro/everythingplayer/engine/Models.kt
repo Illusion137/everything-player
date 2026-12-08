@@ -76,6 +76,8 @@ data class EPTrack(
   var artist: String,
   var album: String? = null,
   var artwork: String? = null,
+  var animatedArtwork: String? = null,
+  var animatedArtworkTall: String? = null,
   var duration: Double? = null,
   val startTime: Double? = null,
   val endTime: Double? = null,

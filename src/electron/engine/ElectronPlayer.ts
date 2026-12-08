@@ -30,7 +30,8 @@ import {
   trimEnd,
   trimStart,
 } from './models'
-import { downbeatAtOrAfter, downbeatAtOrBefore, type BeatGrid } from './BeatAnalyzer'
+import { AudioProbe, type ProbeSource } from './AudioProbe'
+import { MIX, planMix, type MixCache, type MixPlan } from './MixPlanner'
 import { LocalSabrPipeline } from './pipelines/LocalSabrPipeline'
 import type {
   LocalMedia,
@@ -74,30 +75,6 @@ function copyTrack(track: NativeTrack): NativeTrack {
   }
 }
 
-const MIX = {
-  prepare: 45,
-  planLead: 10,
-  cue: 16,
-  minConfidence: 0.15,
-  maxStretch: 0.08,
-  gain: 2,
-  glideSeconds: 12,
-  frameMs: 1000 / 60,
-}
-
-interface MixPlan {
-  outGrid: BeatGrid
-  inPeriod: number
-  mixStart: number
-  inStart: number
-  beats: number
-  swapBeat: number
-  ratio: number
-  started: boolean
-  lastRate: number
-  frames: number
-}
-
 const ease = (p: number) => {
   const x = Math.min(1, Math.max(0, p))
   return x * x * (3 - 2 * x)
@@ -126,6 +103,12 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
   private mixTimer: ReturnType<typeof setInterval> | undefined
   private cueing = false
   private djFailed = false
+  private mixSession = 0
+  private probeSession = -1
+  private probes: AudioProbe[] = []
+  private inProbe: 'idle' | 'pending' | 'done' | 'failed' = 'idle'
+  private lastPlanAt = 0
+  private mixCache: MixCache = { key: '', offset: undefined }
   private rateGlide: { from: number; start: number } | undefined
   private ticks = 0
   private tickTimer: ReturnType<typeof setInterval> | undefined
@@ -406,6 +389,8 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     t.artist = track.artist
     t.album = track.album
     t.artwork = track.artwork
+    t.animatedArtwork = track.animatedArtwork
+    t.animatedArtworkTall = track.animatedArtworkTall
     if (track.duration !== undefined) t.duration = track.duration
     if (index === this.activeIndex) this.refreshNowPlaying(true)
   }
@@ -668,6 +653,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     this.primary = undefined
     this.secondary = undefined
     this.endFade()
+    this.resetMixSession()
     this.rateGlide = undefined
     p?.teardown()
     s?.teardown()
@@ -932,8 +918,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
           const pipeline = this.makePipeline(nextTrack)
           pipeline.volume = canFade ? 0 : this.volumeValue
           this.secondary = pipeline
-          this.cueing = false
-          this.djFailed = false
+          this.resetMixSession()
           pipeline.load(trimStart(nextTrack))
         } catch {}
       }
@@ -942,7 +927,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     const secondary = this.secondary
     if (!canFade || !secondary || this.state !== 'playing') return
     if (dj && !this.djFailed) {
-      if (!this.fading) this.prepareMix(primary, secondary, end, remaining, fadeLength)
+      if (!this.mixPlan?.started) this.prepareMix(primary, secondary, end, remaining, fadeLength)
       return
     }
     if (!this.fading && remaining <= fadeLength && (secondary.status === 'ready' || secondary.status === 'playing')) {
@@ -957,17 +942,63 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     if (remaining <= 0.05) this.finishFade()
   }
 
+  private resetMixSession(): void {
+    this.mixSession += 1
+    for (const probe of this.probes) probe.cancel()
+    this.probes = []
+    this.inProbe = 'idle'
+    this.lastPlanAt = 0
+    this.mixCache = { key: '', offset: undefined }
+    this.cueing = false
+    this.djFailed = false
+  }
+
+  private probeSource(track: NativeTrack): ProbeSource | undefined {
+    const local = localResolver(track)
+    if (local) return local.kind === 'file' ? { kind: 'file', path: local.path } : undefined
+    if (track.sabr || sourceTypeOf(track) === 'hls' || !track.url) return undefined
+    return { kind: 'url', url: track.url, headers: requestHeaders(track) }
+  }
+
+  private startProbes(primary: Pipeline, secondary: Pipeline, end: number): void {
+    if (this.probeSession === this.mixSession) return
+    this.probeSession = this.mixSession
+    const session = this.mixSession
+    this.inProbe = 'failed'
+    const outFrom = Math.max(trimStart(primary.track), end - MIX.probe)
+    const outSource = this.probeSource(primary.track)
+    if (outSource && !primary.beats.covered(Math.max(outFrom, end - MIX.alignWindow), end)) {
+      this.probes.push(AudioProbe.start(this.host, outSource, outFrom, end, primary.beats, () => {}))
+    }
+    const inSource = this.probeSource(secondary.track)
+    if (inSource) {
+      this.inProbe = 'pending'
+      const from = trimStart(secondary.track)
+      this.probes.push(
+        AudioProbe.start(this.host, inSource, from, from + MIX.probe, secondary.beats, (ok) => {
+          if (this.mixSession === session) this.inProbe = ok ? 'done' : 'failed'
+        })
+      )
+    }
+  }
+
+  private sameAlbum(a: NativeTrack, b: NativeTrack): boolean {
+    const x = a.album?.trim().toLowerCase() ?? ''
+    return x !== '' && x === b.album?.trim().toLowerCase()
+  }
+
   private prepareMix(primary: Pipeline, secondary: Pipeline, end: number, remaining: number, fadeLength: number): void {
     if (secondary.status === 'failed') return
     if (secondary.status !== 'ready' && secondary.status !== 'playing' && secondary.status !== 'buffering') {
-      if (remaining <= fadeLength + 1) this.failMix(secondary)
+      if (remaining <= fadeLength + 1 && !this.mixPlan) this.failMix(secondary)
       return
     }
+    this.startProbes(primary, secondary, end)
     const inFrom = trimStart(secondary.track)
     const inTo = Math.min(inFrom + MIX.cue, trimEnd(secondary.track, secondary.mediaDuration) ?? Infinity)
-    if (!secondary.beats.covered(inFrom, inTo)) {
+    if (!this.mixPlan && !secondary.beats.covered(inFrom, inTo)) {
       if (remaining <= fadeLength + 1) return this.failMix(secondary)
-      if (!this.cueing || secondary.status === 'ready') {
+      if (this.inProbe !== 'pending' && (!this.cueing || secondary.status === 'ready')) {
         this.cueing = true
         secondary.volume = 0
         secondary.play()
@@ -978,51 +1009,40 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
       this.cueing = false
       secondary.pause()
     }
-    if (remaining > fadeLength + MIX.planLead) return
+    const now = performance.now()
+    if (now - this.lastPlanAt < MIX.planIntervalMs) return
+    this.lastPlanAt = now
+    const plan = planMix({
+      out: primary.beats,
+      into: secondary.beats,
+      outStart: trimStart(primary.track),
+      outEnd: end,
+      position: primary.currentTime,
+      inStart: inFrom,
+      inEnd: trimEnd(secondary.track, secondary.mediaDuration),
+      fadeLength,
+      rate: this.rateValue,
+      sameAlbum: this.sameAlbum(primary.track, secondary.track),
+    }, this.mixCache)
+    this.consider(primary, secondary, plan, end, fadeLength)
+  }
 
+  private consider(primary: Pipeline, secondary: Pipeline, plan: MixPlan | undefined, end: number, fadeLength: number): void {
     const position = primary.currentTime
-    const rate = this.rateValue
-    const outGrid = primary.beats.grid(Math.max(trimStart(primary.track), position - 30), end)
-    const inGrid = secondary.beats.grid(inFrom, inTo)
-    if (!outGrid || !inGrid || outGrid.confidence < MIX.minConfidence || inGrid.confidence < MIX.minConfidence) {
-      return this.failMix(secondary)
+    if (!plan) {
+      if (!this.mixPlan && end - position <= fadeLength + MIX.planLead) this.failMix(secondary)
+      return
     }
-    let match: { ratio: number; period: number } | undefined
-    for (const multiple of [1, 2, 0.5]) {
-      const period = inGrid.period * multiple
-      const ratio = period / outGrid.period
-      if (Math.abs(Math.log(ratio)) > Math.log(1 + MIX.maxStretch)) continue
-      if (!match || Math.abs(Math.log(ratio)) < Math.abs(Math.log(match.ratio))) match = { ratio, period }
-    }
-    if (!match) return this.failMix(secondary)
-
-    let beats = Math.max(8, Math.round((fadeLength * rate) / outGrid.period / 4) * 4)
-    const earliest = position + 2 * outGrid.period
-    let mixStart = downbeatAtOrBefore(outGrid, end - beats * outGrid.period)
-    while (mixStart < earliest && beats > 8) {
-      beats -= 4
-      mixStart = downbeatAtOrBefore(outGrid, end - beats * outGrid.period)
-    }
-    const inStart = downbeatAtOrAfter(inGrid, inFrom)
-    if (mixStart < earliest || inStart >= inTo) return this.failMix(secondary)
-
-    this.mixPlan = {
-      outGrid,
-      inPeriod: match.period,
-      mixStart,
-      inStart,
-      beats,
-      swapBeat: Math.max(4, Math.floor(beats / 8) * 4),
-      ratio: match.ratio,
-      started: false,
-      lastRate: 0,
-      frames: 0,
-    }
+    const current = this.mixPlan
+    if (current && (current.kind === 'align' || plan.kind !== 'align')) return
+    const lead = (plan.mixStart - position) / Math.max(0.1, this.rateValue)
+    if (lead <= 0.2 || (plan.kind !== 'align' && lead > MIX.planLead)) return
+    this.mixPlan = plan
     this.fading = true
     secondary.volume = 0
-    secondary.bassCut = 1
-    secondary.rate = rate * match.ratio
-    secondary.seek(inStart)
+    secondary.bassCut = plan.swapAt === undefined ? 0 : 1
+    secondary.rate = this.rateValue * plan.ratio
+    secondary.seek(plan.inStart)
     if (this.mixTimer === undefined) this.mixTimer = setInterval(() => this.stepMix(), MIX.frameMs)
   }
 
@@ -1044,16 +1064,16 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     const plan = this.mixPlan
     if (!this.fading || !primary || !secondary || !plan || !this.playWhenReady) return
     const rate = this.rateValue
-    const outBeat = (primary.currentTime - plan.mixStart) / plan.outGrid.period
+    const elapsed = primary.currentTime - plan.mixStart
     if (!plan.started) {
       if (secondary.status !== 'ready' && secondary.status !== 'playing') {
-        if (outBeat > 1) {
+        if (elapsed > 0.5) {
           this.endFade()
           this.failMix(secondary)
         }
         return
       }
-      if (outBeat < -((MIX.frameMs / 1000) * rate) / plan.outGrid.period) return
+      if (elapsed < -(MIX.frameMs / 1000) * rate) return
       plan.started = true
       plan.lastRate = secondary.rate
       secondary.play()
@@ -1061,10 +1081,15 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     }
 
     plan.frames += 1
-    if (secondary.status === 'playing' && plan.frames % 6 === 0) {
-      let error = (secondary.currentTime - plan.inStart) / plan.inPeriod - outBeat
-      error -= Math.round(error)
-      const seconds = (error * plan.outGrid.period) / rate
+    const grid = plan.outGrid
+    if ((plan.kind === 'align' || grid) && secondary.status === 'playing' && plan.frames % 6 === 0) {
+      let error = (secondary.currentTime - plan.inStart) / plan.ratio - elapsed
+      if (grid) {
+        let beats = (secondary.currentTime - plan.inStart) / plan.inPeriod - elapsed / grid.period
+        beats -= Math.round(beats)
+        error = beats * grid.period
+      }
+      const seconds = error / rate
       const limit = Math.abs(seconds) > 0.05 ? 0.06 : 0.02
       const target = rate * plan.ratio * (1 + Math.max(-limit, Math.min(limit, -seconds * MIX.gain)))
       if (Math.abs(target - plan.lastRate) > 0.0005) {
@@ -1073,13 +1098,22 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
       }
     }
 
-    const p = Math.min(1, Math.max(0, outBeat / plan.beats))
-    const swap = Math.min(1, Math.max(0, (outBeat - plan.swapBeat) / 0.25 + 1))
-    primary.volume = this.volumeValue * (1 - ease(p * 2 - 1))
-    secondary.volume = this.volumeValue * ease(p * 2)
-    primary.bassCut = swap
-    secondary.bassCut = 1 - swap
-    if (p >= 1) this.finishFade()
+    const outP = Math.min(1, Math.max(0, (elapsed - (plan.duration - plan.outFade)) / Math.max(0.001, plan.outFade)))
+    const inP = Math.min(1, Math.max(0, elapsed / Math.max(0.001, plan.inFade)))
+    if (plan.kind === 'align' || plan.kind === 'segue') {
+      primary.volume = this.volumeValue * (1 - outP)
+      secondary.volume = this.volumeValue * inP
+    } else {
+      primary.volume = this.volumeValue * Math.cos((ease(outP) * Math.PI) / 2)
+      secondary.volume = this.volumeValue * Math.sin((ease(inP) * Math.PI) / 2)
+    }
+    if (plan.swapAt !== undefined) {
+      const ramp = grid ? grid.period / 4 : 0.25
+      const swap = Math.min(1, Math.max(0, (elapsed - plan.swapAt) / ramp + 1))
+      primary.bassCut = swap
+      secondary.bassCut = 1 - swap
+    }
+    if (elapsed >= plan.duration) this.finishFade()
   }
 
   private applyRateGlide(primary: Pipeline): void {

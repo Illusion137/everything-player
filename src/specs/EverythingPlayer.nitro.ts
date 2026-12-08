@@ -89,6 +89,8 @@ export interface NativeTrack {
   artist: string
   album?: string
   artwork?: string
+  animatedArtwork?: string
+  animatedArtworkTall?: string
   duration?: number
   startTime?: number
   endTime?: number

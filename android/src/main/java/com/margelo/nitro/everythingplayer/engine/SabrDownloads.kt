@@ -420,6 +420,8 @@ object EPSabrDownloads {
     put("artist", track.artist)
     track.album?.let { put("album", it) }
     track.artwork?.let { put("artwork", it) }
+    track.animatedArtwork?.let { put("animatedArtwork", it) }
+    track.animatedArtworkTall?.let { put("animatedArtworkTall", it) }
     track.duration?.let { put("duration", it) }
     track.startTime?.let { put("startTime", it) }
     track.endTime?.let { put("endTime", it) }
@@ -527,6 +529,8 @@ object EPSabrDownloads {
       artist = o.optString("artist"),
       album = o.optStringOrNull("album"),
       artwork = o.optStringOrNull("artwork"),
+      animatedArtwork = o.optStringOrNull("animatedArtwork"),
+      animatedArtworkTall = o.optStringOrNull("animatedArtworkTall"),
       duration = o.optDoubleOrNull("duration"),
       startTime = o.optDoubleOrNull("startTime"),
       endTime = o.optDoubleOrNull("endTime"),

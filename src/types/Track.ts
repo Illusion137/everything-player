@@ -69,12 +69,15 @@ export type StreamingInfoResolver = () => Promise<StreamingInfo>
 
 export type Artwork = string | ImageRequireSource
 
+export type AnimatedArtwork = Artwork | { square?: Artwork; tall?: Artwork }
+
 export interface Track {
   id?: string
   title: string
   artist: string
   album?: string
   artwork?: Artwork
+  animatedArtwork?: AnimatedArtwork
   duration?: number
   startTime?: number
   endTime?: number

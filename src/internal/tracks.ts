@@ -6,6 +6,7 @@ import type {
 } from '../specs/EverythingPlayer.nitro'
 import {
   isSabrStreamingInfo,
+  type AnimatedArtwork,
   type Artwork,
   type QueuedTrack,
   type SabrFormat,
@@ -62,6 +63,20 @@ function resolveArtwork(artwork: Artwork | undefined): string | undefined {
   return resolveArtworkSource(artwork)
 }
 
+function resolveAnimatedArtwork(artwork: AnimatedArtwork | undefined): {
+  square?: string
+  tall?: string
+} {
+  if (artwork === undefined) return {}
+  if (typeof artwork === 'object' && ('square' in artwork || 'tall' in artwork)) {
+    return {
+      square: resolveArtwork(artwork.square),
+      tall: resolveArtwork(artwork.tall),
+    }
+  }
+  return { square: resolveArtwork(artwork as Artwork) }
+}
+
 function toNativeFormat(f: SabrFormat): NativeSabrFormat {
   return {
     ...f,
@@ -96,12 +111,15 @@ export function pruneRegistry(liveIds: Iterable<string>): void {
 
 export function toNativeTrack(track: QueuedTrack): NativeTrack {
   const info = streamingInfoOf(track)
+  const animated = resolveAnimatedArtwork(track.animatedArtwork)
   const base: NativeTrack = {
     id: track.id,
     title: track.title,
     artist: track.artist,
     album: track.album,
     artwork: resolveArtwork(track.artwork),
+    animatedArtwork: animated.square,
+    animatedArtworkTall: animated.tall,
     duration: track.duration,
     startTime: track.startTime,
     endTime: track.endTime,
@@ -138,6 +156,10 @@ export function fromNativeTrack(native: NativeTrack): QueuedTrack {
     artist: native.artist,
     album: native.album,
     artwork: native.artwork,
+    animatedArtwork:
+      native.animatedArtworkTall !== undefined
+        ? { square: native.animatedArtwork, tall: native.animatedArtworkTall }
+        : native.animatedArtwork,
     duration: native.duration,
     startTime: native.startTime,
     endTime: native.endTime,

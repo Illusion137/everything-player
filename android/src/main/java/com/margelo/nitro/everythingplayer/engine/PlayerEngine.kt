@@ -12,39 +12,17 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
+import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.ln
-import kotlin.math.roundToLong
 import kotlin.math.sin
 
-private object EPMix {
-  const val PREPARE = 45.0
-  const val PLAN_LEAD = 10.0
-  const val CUE = 16.0
-  const val MIN_CONFIDENCE = 0.15
-  const val MAX_STRETCH = 0.08
-  const val GAIN = 2.0
-  const val GLIDE_SECONDS = 12.0
-}
-
-private class EPMixPlan(
-  val outGrid: EPBeatGrid,
-  val inPeriod: Double,
-  val mixStart: Double,
-  val inStart: Double,
-  val beats: Double,
-  val swapBeat: Double,
-  val ratio: Double,
-) {
-  var started = false
-  var lastRate = 0f
-  var frames = 0
-}
+private enum class EPProbeState { IDLE, PENDING, DONE, FAILED }
 
 private class EPRateGlide(val from: Float, val start: Double)
 
@@ -102,6 +80,13 @@ object EPPlayerEngine : EPPipelineDelegate {
   private var mixPlan: EPMixPlan? = null
   private var cueing = false
   private var djFailed = false
+  private var mixSession = 0
+  private var probeSession = -1
+  private val probes = mutableListOf<EPAudioProbe>()
+  private var inProbe = EPProbeState.IDLE
+  private var planning = false
+  private var lastPlanAt = 0L
+  private val planner = Executors.newSingleThreadExecutor()
   private var rateGlide: EPRateGlide? = null
   private var resumeAfterFocusGain = false
   @Volatile private var snapshot = EPProgress(0.0, 0.0, 0.0)
@@ -416,6 +401,8 @@ object EPPlayerEngine : EPPipelineDelegate {
       t.artist = track.artist
       t.album = track.album
       t.artwork = track.artwork
+      t.animatedArtwork = track.animatedArtwork
+      t.animatedArtworkTall = track.animatedArtworkTall
       track.duration?.let { t.duration = it }
       index == activeIndex
     }
@@ -600,6 +587,7 @@ object EPPlayerEngine : EPPipelineDelegate {
     activePipeline = null
     secondary = null
     endFade()
+    resetMixSession()
     rateGlide = null
     p?.delegate = null
     s?.delegate = null
@@ -821,15 +809,14 @@ object EPPlayerEngine : EPPipelineDelegate {
       val pipeline = makePipeline(nextTrack)
       pipeline.volume = if (canFade) 0f else vol
       secondary = pipeline
-      cueing = false
-      djFailed = false
+      resetMixSession()
       pipeline.load(nextTrack.trimStart)
     }
 
     val s = secondary ?: return
     if (!canFade || getState() != EPState.PLAYING) return
     if (dj && !djFailed) {
-      if (!fading) prepareMix(p, s, end, remaining, fadeLength)
+      if (mixPlan?.started != true) prepareMix(p, s, end, remaining, fadeLength)
       return
     }
     if (fading || remaining > fadeLength) return
@@ -857,22 +844,67 @@ object EPPlayerEngine : EPPipelineDelegate {
     if (progress >= 1 || end - position <= 0.05) finishFade()
   }
 
+  private fun resetMixSession() {
+    mixSession++
+    probes.forEach { it.cancel() }
+    probes.clear()
+    inProbe = EPProbeState.IDLE
+    planning = false
+    lastPlanAt = 0L
+    cueing = false
+    djFailed = false
+  }
+
+  private fun probeSource(track: EPTrack): Pair<Uri, Map<String, String>>? {
+    if (track.sabr != null || track.sourceType != EPSourceType.RAW) return null
+    val uri = Uri.parse(track.url ?: return null)
+    return uri to if (uri.scheme == "http" || uri.scheme == "https") track.requestHeaders else emptyMap()
+  }
+
+  private fun startProbes(p: EPPipeline, s: EPPipeline, end: Double) {
+    if (probeSession == mixSession) return
+    probeSession = mixSession
+    val session = mixSession
+    inProbe = EPProbeState.FAILED
+    val outFrom = maxOf(p.track.trimStart, end - EPMix.PROBE)
+    val outBeats = p.beats
+    val outSource = probeSource(p.track)
+    if (outBeats != null && outSource != null && !outBeats.covered(maxOf(outFrom, end - EPMix.ALIGN_WINDOW), end)) {
+      probes.add(EPAudioProbe.start(appContext, outSource.first, outSource.second, outFrom, end, outBeats) {})
+    }
+    val inBeats = s.beats
+    val inSource = probeSource(s.track)
+    if (inBeats != null && inSource != null) {
+      inProbe = EPProbeState.PENDING
+      val from = s.track.trimStart
+      probes.add(EPAudioProbe.start(appContext, inSource.first, inSource.second, from, from + EPMix.PROBE, inBeats) { ok ->
+        if (mixSession == session) inProbe = if (ok) EPProbeState.DONE else EPProbeState.FAILED
+      })
+    }
+  }
+
+  private fun sameAlbum(a: EPTrack, b: EPTrack): Boolean {
+    val x = a.album?.trim()?.lowercase().orEmpty()
+    return x.isNotEmpty() && x == b.album?.trim()?.lowercase()
+  }
+
   private fun prepareMix(p: EPPipeline, s: EPPipeline, end: Double, remaining: Double, fadeLength: Double) {
     when (s.status) {
       EPPipelineStatus.Ready, EPPipelineStatus.Playing, EPPipelineStatus.Buffering -> {}
       is EPPipelineStatus.Failed -> return
       else -> {
-        if (remaining <= fadeLength + 1) failMix(s)
+        if (remaining <= fadeLength + 1 && mixPlan == null) failMix(s)
         return
       }
     }
     val outBeats = p.beats ?: return failMix(s)
     val inBeats = s.beats ?: return failMix(s)
+    startProbes(p, s, end)
     val inFrom = s.track.trimStart
     val inTo = minOf(inFrom + EPMix.CUE, s.track.trimEnd(s.mediaDuration) ?: Double.POSITIVE_INFINITY)
-    if (!inBeats.covered(inFrom, inTo)) {
+    if (mixPlan == null && !inBeats.covered(inFrom, inTo)) {
       if (remaining <= fadeLength + 1) return failMix(s)
-      if (!cueing || s.status == EPPipelineStatus.Ready) {
+      if (inProbe != EPProbeState.PENDING && (!cueing || s.status == EPPipelineStatus.Ready)) {
         cueing = true
         s.volume = 0f
         s.play()
@@ -883,40 +915,47 @@ object EPPlayerEngine : EPPipelineDelegate {
       cueing = false
       s.pause()
     }
-    if (remaining > fadeLength + EPMix.PLAN_LEAD) return
+    val now = SystemClock.elapsedRealtime()
+    if (planning || now - lastPlanAt < EPMix.PLAN_INTERVAL_MS) return
+    planning = true
+    lastPlanAt = now
+    val session = mixSession
+    val request = EPMixRequest(
+      outBeats, inBeats, p.track.trimStart, end, p.currentTime, inFrom, s.track.trimEnd(s.mediaDuration),
+      fadeLength, locked { rate }.toDouble(), sameAlbum(p.track, s.track),
+    )
+    planner.execute {
+      val plan = runCatching { EPMixPlanner.plan(request) }.getOrNull()
+      main.post {
+        if (mixSession != session) return@post
+        planning = false
+        consider(plan)
+      }
+    }
+  }
 
-    val position = p.currentTime
+  private fun consider(plan: EPMixPlan?) {
+    val p = primary ?: return
+    val s = secondary ?: return
+    if (djFailed || mixPlan?.started == true) return
+    val end = p.track.trimEnd(p.mediaDuration) ?: return
+    val fadeLength = locked { crossfadeSeconds }
     val userRate = locked { rate }.toDouble()
-    val outGrid = outBeats.grid(maxOf(p.track.trimStart, position - 30), end)
-    val inGrid = inBeats.grid(inFrom, inTo)
-    if (outGrid == null || inGrid == null || outGrid.confidence < EPMix.MIN_CONFIDENCE || inGrid.confidence < EPMix.MIN_CONFIDENCE) {
-      return failMix(s)
+    val position = p.currentTime
+    if (plan == null) {
+      if (mixPlan == null && end - position <= fadeLength + EPMix.PLAN_LEAD) failMix(s)
+      return
     }
-    var match: Pair<Double, Double>? = null
-    for (multiple in doubleArrayOf(1.0, 2.0, 0.5)) {
-      val period = inGrid.period * multiple
-      val ratio = period / outGrid.period
-      if (abs(ln(ratio)) > ln(1 + EPMix.MAX_STRETCH)) continue
-      if (match == null || abs(ln(ratio)) < abs(ln(match.first))) match = ratio to period
-    }
-    if (match == null) return failMix(s)
-
-    var beats = maxOf(8.0, (fadeLength * userRate / outGrid.period / 4).roundToLong() * 4.0)
-    val earliest = position + 2 * outGrid.period
-    var mixStart = outGrid.downbeatAtOrBefore(end - beats * outGrid.period)
-    while (mixStart < earliest && beats > 8) {
-      beats -= 4
-      mixStart = outGrid.downbeatAtOrBefore(end - beats * outGrid.period)
-    }
-    val inStart = inGrid.downbeatAtOrAfter(inFrom)
-    if (mixStart < earliest || inStart >= inTo) return failMix(s)
-
-    mixPlan = EPMixPlan(outGrid, match.second, mixStart, inStart, beats, maxOf(4.0, kotlin.math.floor(beats / 8) * 4), match.first)
+    val current = mixPlan
+    if (current != null && (current.kind == EPMixKind.ALIGN || plan.kind != EPMixKind.ALIGN)) return
+    val lead = (plan.mixStart - position) / maxOf(0.1, userRate)
+    if (lead <= 0.2 || (plan.kind != EPMixKind.ALIGN && lead > EPMix.PLAN_LEAD)) return
+    mixPlan = plan
     fading = true
     s.volume = 0f
-    s.bassCut = 1f
-    s.rate = (userRate * match.first).toFloat()
-    s.seek(inStart)
+    s.bassCut = if (plan.swapAt == null) 0f else 1f
+    s.rate = (userRate * plan.ratio).toFloat()
+    s.seek(plan.inStart)
     main.removeCallbacks(fadeTick)
     main.post(fadeTick)
   }
@@ -939,16 +978,16 @@ object EPPlayerEngine : EPPipelineDelegate {
     if (!isPlayWhenReady()) return
     val userRate = locked { rate }.toDouble()
     val vol = getVolume()
-    val outBeat = (p.currentTime - plan.mixStart) / plan.outGrid.period
+    val elapsed = p.currentTime - plan.mixStart
     if (!plan.started) {
       if (s.status != EPPipelineStatus.Ready && s.status != EPPipelineStatus.Playing) {
-        if (outBeat > 1) {
+        if (elapsed > 0.5) {
           endFade()
           failMix(s)
         }
         return
       }
-      if (outBeat < -(FADE_FRAME_MS / 1000.0) * userRate / plan.outGrid.period) return
+      if (elapsed < -(FADE_FRAME_MS / 1000.0) * userRate) return
       plan.started = true
       plan.lastRate = s.rate
       s.play()
@@ -956,10 +995,15 @@ object EPPlayerEngine : EPPipelineDelegate {
     }
 
     plan.frames++
-    if (s.status == EPPipelineStatus.Playing && plan.frames % 6 == 0) {
-      var error = (s.currentTime - plan.inStart) / plan.inPeriod - outBeat
-      error -= Math.rint(error)
-      val seconds = error * plan.outGrid.period / userRate
+    val grid = plan.outGrid
+    if ((plan.kind == EPMixKind.ALIGN || grid != null) && s.status == EPPipelineStatus.Playing && plan.frames % 6 == 0) {
+      var error = (s.currentTime - plan.inStart) / plan.ratio - elapsed
+      if (grid != null) {
+        var beats = (s.currentTime - plan.inStart) / plan.inPeriod - elapsed / grid.period
+        beats -= Math.rint(beats)
+        error = beats * grid.period
+      }
+      val seconds = error / userRate
       val limit = if (abs(seconds) > 0.05) 0.06 else 0.02
       val target = (userRate * plan.ratio * (1 + (-seconds * EPMix.GAIN).coerceIn(-limit, limit))).toFloat()
       if (abs(target - plan.lastRate) > 0.0005f) {
@@ -968,13 +1012,22 @@ object EPPlayerEngine : EPPipelineDelegate {
       }
     }
 
-    val progress = (outBeat / plan.beats).coerceIn(0.0, 1.0)
-    val swap = ((outBeat - plan.swapBeat) / 0.25 + 1).coerceIn(0.0, 1.0).toFloat()
-    p.volume = vol * (1 - epEase(progress * 2 - 1)).toFloat()
-    s.volume = vol * epEase(progress * 2).toFloat()
-    p.bassCut = swap
-    s.bassCut = 1 - swap
-    if (progress >= 1) finishFade()
+    val outP = ((elapsed - (plan.duration - plan.outFade)) / maxOf(0.001, plan.outFade)).coerceIn(0.0, 1.0)
+    val inP = (elapsed / maxOf(0.001, plan.inFade)).coerceIn(0.0, 1.0)
+    if (plan.kind == EPMixKind.ALIGN || plan.kind == EPMixKind.SEGUE) {
+      p.volume = vol * (1 - outP).toFloat()
+      s.volume = vol * inP.toFloat()
+    } else {
+      p.volume = vol * cos(epEase(outP) * PI / 2).toFloat()
+      s.volume = vol * sin(epEase(inP) * PI / 2).toFloat()
+    }
+    plan.swapAt?.let { swapAt ->
+      val ramp = grid?.let { it.period / 4 } ?: 0.25
+      val swap = ((elapsed - swapAt) / ramp + 1).coerceIn(0.0, 1.0).toFloat()
+      p.bassCut = swap
+      s.bassCut = 1 - swap
+    }
+    if (elapsed >= plan.duration) finishFade()
   }
 
   private fun applyRateGlide(p: EPPipeline) {

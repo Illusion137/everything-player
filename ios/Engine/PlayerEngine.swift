@@ -12,17 +12,8 @@ private struct EPFadeState {
   var quiet: Bool
 }
 
-private struct EPMixPlan {
-  var outGrid: EPBeatGrid
-  var inPeriod: Double
-  var mixStart: Double
-  var inStart: Double
-  var beats: Double
-  var swapBeat: Double
-  var ratio: Double
-  var started = false
-  var lastRate: Float = 0
-  var frames = 0
+private enum EPProbeState {
+  case idle, pending, done, failed
 }
 
 private struct EPRateGlide {
@@ -78,6 +69,12 @@ final class EPPlayerEngine: EPPipelineDelegate {
   private var mixPlan: EPMixPlan?
   private var cueing = false
   private var djFailed = false
+  private var mixSession = 0
+  private var probeSession = -1
+  private var probes: [EPAudioProbe] = []
+  private var inProbe = EPProbeState.idle
+  private var planning = false
+  private var lastPlanAt = 0.0
   private var rateGlide: EPRateGlide?
   private var tickTimer: DispatchSourceTimer?
   private var progressTimer: DispatchSourceTimer?
@@ -89,7 +86,10 @@ final class EPPlayerEngine: EPPipelineDelegate {
 
   private init() {
     remote.handler = { [weak self] event in self?.handleRemote(event) }
-    remote.isPlaying = { [weak self] in self?.getState() == .playing }
+    remote.isPlaying = { [weak self] in
+      guard let self else { return false }
+      return self.locked { self.playWhenReady }
+    }
     session.onInterruption = { [weak self] began, shouldResume in self?.handleInterruption(began: began, shouldResume: shouldResume) }
     session.onOldDeviceUnavailable = { [weak self] in
       guard let self, self.setupOptions.autoHandleInterruptions else { return }
@@ -384,6 +384,8 @@ final class EPPlayerEngine: EPPipelineDelegate {
       t.artist = track.artist
       t.album = track.album
       t.artwork = track.artwork
+      t.animatedArtwork = track.animatedArtwork
+      t.animatedArtworkTall = track.animatedArtworkTall
       if let d = track.duration { t.duration = d }
       queue[index] = t
       return index == activeIndex
@@ -590,6 +592,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
       return r
     }
     endFade()
+    resetMixSession()
     rateGlide = nil
     p?.delegate = nil
     s?.delegate = nil
@@ -843,16 +846,16 @@ final class EPPlayerEngine: EPPipelineDelegate {
       let pipeline = makePipeline(for: nextTrack)
       pipeline.volume = canFade ? 0 : volume
       locked { secondary = pipeline }
-      cueing = false
-      djFailed = false
+      resetMixSession()
       pipeline.load(at: nextTrack.trimStart)
     }
 
-    guard canFade, let secondary, getState() == .playing, !fading else { return }
+    guard canFade, let secondary, getState() == .playing else { return }
     if dj && !djFailed {
-      prepareMix(primary, secondary, end: end, remaining: remaining, fadeLength: fadeLength)
+      if mixPlan?.started != true { prepareMix(primary, secondary, end: end, remaining: remaining, fadeLength: fadeLength) }
       return
     }
+    guard !fading else { return }
     let quiet = reachedTrailingSilence(primary, position: position, remaining: remaining, fadeLength: fadeLength)
     guard remaining <= fadeLength || quiet, secondary.status == .ready || secondary.status == .playing else { return }
     beginFade(secondary, quiet: quiet)
@@ -891,20 +894,67 @@ final class EPPlayerEngine: EPPipelineDelegate {
     timer.resume()
   }
 
+  private func resetMixSession() {
+    mixSession += 1
+    probes.forEach { $0.cancel() }
+    probes = []
+    inProbe = .idle
+    planning = false
+    lastPlanAt = 0
+    cueing = false
+    djFailed = false
+  }
+
+  private func probeSource(_ track: EPTrack) -> (url: URL, headers: [String: String])? {
+    if let local = localMediaResolver?(track) {
+      guard case let .file(url) = local, url.pathExtension.lowercased() != "m3u8" else { return nil }
+      return (url, [:])
+    }
+    guard track.sabr == nil, track.sourceType == .raw, let raw = track.url, let url = URL(string: raw) else { return nil }
+    return (url, url.isFileURL ? [:] : track.requestHeaders)
+  }
+
+  private func startProbes(_ primary: EPPipeline, _ secondary: EPPipeline, end: Double) {
+    guard probeSession != mixSession else { return }
+    probeSession = mixSession
+    let session = mixSession
+    inProbe = .failed
+    let outFrom = max(primary.track.trimStart, end - EPMix.probe)
+    if let outBeats = primary.beats, let source = probeSource(primary.track),
+       !outBeats.covered(from: max(outFrom, end - EPMix.alignWindow), to: end) {
+      probes.append(EPAudioProbe.start(url: source.url, headers: source.headers, from: outFrom, to: end, into: outBeats) { _ in })
+    }
+    if let inBeats = secondary.beats, let source = probeSource(secondary.track) {
+      inProbe = .pending
+      let from = secondary.track.trimStart
+      probes.append(EPAudioProbe.start(url: source.url, headers: source.headers, from: from, to: from + EPMix.probe, into: inBeats) { [weak self] ok in
+        guard let self, self.mixSession == session else { return }
+        self.inProbe = ok ? .done : .failed
+      })
+    }
+  }
+
+  private func sameAlbum(_ a: EPTrack, _ b: EPTrack) -> Bool {
+    let x = a.album?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+    let y = b.album?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+    return !x.isEmpty && x == y
+  }
+
   private func prepareMix(_ primary: EPPipeline, _ secondary: EPPipeline, end: Double, remaining: Double, fadeLength: Double) {
     switch secondary.status {
     case .ready, .playing, .buffering: break
     case .failed: return
     default:
-      if remaining <= fadeLength + 1 { failMix(secondary) }
+      if remaining <= fadeLength + 1 && mixPlan == nil { failMix(secondary) }
       return
     }
     guard let outBeats = primary.beats, let inBeats = secondary.beats else { return failMix(secondary) }
+    startProbes(primary, secondary, end: end)
     let inFrom = secondary.track.trimStart
     let inTo = min(inFrom + EPMix.cue, secondary.track.trimEnd(mediaDuration: secondary.mediaDuration) ?? .infinity)
-    if !inBeats.covered(from: inFrom, to: inTo) {
+    if mixPlan == nil && !inBeats.covered(from: inFrom, to: inTo) {
       if remaining <= fadeLength + 1 { return failMix(secondary) }
-      if !cueing || secondary.status == .ready {
+      if inProbe != .pending && (!cueing || secondary.status == .ready) {
         cueing = true
         secondary.volume = 0
         secondary.play()
@@ -915,41 +965,43 @@ final class EPPlayerEngine: EPPipelineDelegate {
       cueing = false
       secondary.pause()
     }
-    guard remaining <= fadeLength + EPMix.planLead else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    guard !planning, now - lastPlanAt >= EPMix.planInterval else { return }
+    planning = true
+    lastPlanAt = now
+    let session = mixSession
+    let request = EPMixRequest(
+      out: outBeats, into: inBeats, outStart: primary.track.trimStart, outEnd: end, position: primary.currentTime,
+      inStart: inFrom, inEnd: secondary.track.trimEnd(mediaDuration: secondary.mediaDuration),
+      fadeLength: fadeLength, rate: Double(locked { rateValue }), sameAlbum: sameAlbum(primary.track, secondary.track))
+    EPMixPlanner.queue.async { [weak self] in
+      let plan = EPMixPlanner.plan(request)
+      DispatchQueue.main.async {
+        guard let self, self.mixSession == session else { return }
+        self.planning = false
+        self.consider(plan)
+      }
+    }
+  }
 
+  private func consider(_ plan: EPMixPlan?) {
+    guard let primary, let secondary, !djFailed, mixPlan?.started != true,
+          let end = primary.track.trimEnd(mediaDuration: primary.mediaDuration) else { return }
+    let (fadeLength, rate) = locked { (crossfadeSeconds, Double(rateValue)) }
     let position = primary.currentTime
-    let rate = Double(locked { rateValue })
-    guard let outGrid = outBeats.grid(from: max(primary.track.trimStart, position - 30), to: end),
-          let inGrid = inBeats.grid(from: inFrom, to: inTo),
-          outGrid.confidence >= EPMix.minConfidence, inGrid.confidence >= EPMix.minConfidence else { return failMix(secondary) }
-
-    var match: (ratio: Double, period: Double)?
-    for multiple in [1.0, 2.0, 0.5] {
-      let period = inGrid.period * multiple
-      let ratio = period / outGrid.period
-      guard Swift.abs(log(ratio)) <= log(1 + EPMix.maxStretch) else { continue }
-      if match == nil || Swift.abs(log(ratio)) < Swift.abs(log(match!.ratio)) { match = (ratio, period) }
+    guard let plan else {
+      if mixPlan == nil && end - position <= fadeLength + EPMix.planLead { failMix(secondary) }
+      return
     }
-    guard let match else { return failMix(secondary) }
-
-    var beats = max(8, (fadeLength * rate / outGrid.period / 4).rounded() * 4)
-    let earliest = position + 2 * outGrid.period
-    var mixStart = outGrid.downbeat(atOrBefore: end - beats * outGrid.period)
-    while mixStart < earliest && beats > 8 {
-      beats -= 4
-      mixStart = outGrid.downbeat(atOrBefore: end - beats * outGrid.period)
-    }
-    let inStart = inGrid.downbeat(atOrAfter: inFrom)
-    guard mixStart >= earliest, inStart < inTo else { return failMix(secondary) }
-
-    mixPlan = EPMixPlan(
-      outGrid: outGrid, inPeriod: match.period, mixStart: mixStart, inStart: inStart,
-      beats: beats, swapBeat: max(4, (beats / 8).rounded(.down) * 4), ratio: match.ratio)
+    if let current = mixPlan, current.kind == .align || plan.kind != .align { return }
+    let lead = (plan.mixStart - position) / max(0.1, rate)
+    guard lead > 0.2, plan.kind == .align || lead <= EPMix.planLead else { return }
+    mixPlan = plan
     fading = true
     secondary.volume = 0
-    secondary.bassCut = 1
-    secondary.rate = Float(rate * match.ratio)
-    secondary.seek(to: inStart)
+    secondary.bassCut = plan.swapAt == nil ? 0 : 1
+    secondary.rate = Float(rate * plan.ratio)
+    secondary.seek(to: plan.inStart)
     startFadeTimer()
   }
 
@@ -973,14 +1025,13 @@ final class EPPlayerEngine: EPPipelineDelegate {
   private func stepMix() {
     guard fading, let primary, let secondary, var plan = mixPlan, locked({ playWhenReady }) else { return }
     let (volume, rate) = locked { (volumeValue, Double(rateValue)) }
-    let outPos = primary.currentTime
-    let outBeat = (outPos - plan.mixStart) / plan.outGrid.period
+    let elapsed = primary.currentTime - plan.mixStart
     if !plan.started {
       guard secondary.status == .ready || secondary.status == .playing else {
-        if outBeat > 1 { abortMix() }
+        if elapsed > 0.5 { abortMix() }
         return
       }
-      guard outBeat >= -EPBlend.frameInterval * rate / plan.outGrid.period else { return }
+      guard elapsed >= -EPBlend.frameInterval * rate else { return }
       plan.started = true
       plan.lastRate = secondary.rate
       mixPlan = plan
@@ -989,10 +1040,15 @@ final class EPPlayerEngine: EPPipelineDelegate {
     }
 
     plan.frames += 1
-    if secondary.status == .playing, plan.frames % 6 == 0 {
-      var error = (secondary.currentTime - plan.inStart) / plan.inPeriod - outBeat
-      error -= error.rounded()
-      let seconds = error * plan.outGrid.period / rate
+    let locking = plan.kind == .align || plan.outGrid != nil
+    if locking, secondary.status == .playing, plan.frames % 6 == 0 {
+      var error = (secondary.currentTime - plan.inStart) / plan.ratio - elapsed
+      if let grid = plan.outGrid {
+        var beats = (secondary.currentTime - plan.inStart) / plan.inPeriod - elapsed / grid.period
+        beats -= beats.rounded()
+        error = beats * grid.period
+      }
+      let seconds = error / rate
       let limit = Swift.abs(seconds) > 0.05 ? 0.06 : 0.02
       let target = Float(rate * plan.ratio * (1 + max(-limit, min(limit, -seconds * EPMix.gain))))
       if Swift.abs(target - plan.lastRate) > 0.0005 {
@@ -1002,13 +1058,22 @@ final class EPPlayerEngine: EPPipelineDelegate {
     }
     mixPlan = plan
 
-    let p = min(1, max(0, outBeat / plan.beats))
-    let swap = Float(min(1, max(0, (outBeat - plan.swapBeat) / 0.25 + 1)))
-    primary.volume = volume * Float(1 - EPBlend.ease(p * 2 - 1))
-    secondary.volume = volume * Float(EPBlend.ease(p * 2))
-    primary.bassCut = swap
-    secondary.bassCut = 1 - swap
-    if p >= 1 { finishFade() }
+    let outP = min(1, max(0, (elapsed - (plan.duration - plan.outFade)) / max(0.001, plan.outFade)))
+    let inP = min(1, max(0, elapsed / max(0.001, plan.inFade)))
+    if plan.kind == .align || plan.kind == .segue {
+      primary.volume = volume * Float(1 - outP)
+      secondary.volume = volume * Float(inP)
+    } else {
+      primary.volume = volume * Float(cos(EPBlend.ease(outP) * .pi / 2))
+      secondary.volume = volume * Float(sin(EPBlend.ease(inP) * .pi / 2))
+    }
+    if let swapAt = plan.swapAt {
+      let ramp = plan.outGrid.map { $0.period / 4 } ?? 0.25
+      let swap = Float(min(1, max(0, (elapsed - swapAt) / ramp + 1)))
+      primary.bassCut = swap
+      secondary.bassCut = 1 - swap
+    }
+    if elapsed >= plan.duration { finishFade() }
   }
 
   private func applyRateGlide(_ primary: EPPipeline) {
@@ -1089,6 +1154,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
   }
 
   private func handleRemote(_ event: EPRemoteEvent) {
+    if case .play = event { session.holdForRemotePlay() }
     onRemote?(event)
     guard locked({ setupOptions.autoHandleRemoteEvents }) else { return }
     switch event {

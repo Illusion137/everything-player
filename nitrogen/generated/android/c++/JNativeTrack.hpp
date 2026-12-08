@@ -50,6 +50,10 @@ namespace margelo::nitro::everythingplayer {
       jni::local_ref<jni::JString> album = this->getFieldValue(fieldAlbum);
       static const auto fieldArtwork = clazz->getField<jni::JString>("artwork");
       jni::local_ref<jni::JString> artwork = this->getFieldValue(fieldArtwork);
+      static const auto fieldAnimatedArtwork = clazz->getField<jni::JString>("animatedArtwork");
+      jni::local_ref<jni::JString> animatedArtwork = this->getFieldValue(fieldAnimatedArtwork);
+      static const auto fieldAnimatedArtworkTall = clazz->getField<jni::JString>("animatedArtworkTall");
+      jni::local_ref<jni::JString> animatedArtworkTall = this->getFieldValue(fieldAnimatedArtworkTall);
       static const auto fieldDuration = clazz->getField<jni::JDouble>("duration");
       jni::local_ref<jni::JDouble> duration = this->getFieldValue(fieldDuration);
       static const auto fieldStartTime = clazz->getField<jni::JDouble>("startTime");
@@ -74,6 +78,8 @@ namespace margelo::nitro::everythingplayer {
         artist->toStdString(),
         album != nullptr ? std::make_optional(album->toStdString()) : std::nullopt,
         artwork != nullptr ? std::make_optional(artwork->toStdString()) : std::nullopt,
+        animatedArtwork != nullptr ? std::make_optional(animatedArtwork->toStdString()) : std::nullopt,
+        animatedArtworkTall != nullptr ? std::make_optional(animatedArtworkTall->toStdString()) : std::nullopt,
         duration != nullptr ? std::make_optional(duration->value()) : std::nullopt,
         startTime != nullptr ? std::make_optional(startTime->value()) : std::nullopt,
         endTime != nullptr ? std::make_optional(endTime->value()) : std::nullopt,
@@ -99,7 +105,7 @@ namespace margelo::nitro::everythingplayer {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeTrack::javaobject> fromCpp(const NativeTrack& value) {
-      using JSignature = JNativeTrack(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<JNativeSabrInfo>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JMap<jni::JString, jni::JString>>, jni::alias_ref<jni::JBoolean>);
+      using JSignature = JNativeTrack(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<JNativeSabrInfo>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JMap<jni::JString, jni::JString>>, jni::alias_ref<jni::JBoolean>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -109,6 +115,8 @@ namespace margelo::nitro::everythingplayer {
         jni::make_jstring(value.artist),
         value.album.has_value() ? jni::make_jstring(value.album.value()) : nullptr,
         value.artwork.has_value() ? jni::make_jstring(value.artwork.value()) : nullptr,
+        value.animatedArtwork.has_value() ? jni::make_jstring(value.animatedArtwork.value()) : nullptr,
+        value.animatedArtworkTall.has_value() ? jni::make_jstring(value.animatedArtworkTall.value()) : nullptr,
         value.duration.has_value() ? jni::JDouble::valueOf(value.duration.value()) : nullptr,
         value.startTime.has_value() ? jni::JDouble::valueOf(value.startTime.value()) : nullptr,
         value.endTime.has_value() ? jni::JDouble::valueOf(value.endTime.value()) : nullptr,

@@ -76,6 +76,7 @@ interface Track {
     artist: string;
     album?: string;
     artwork?: Artwork;
+    animatedArtwork?: AnimatedArtwork; // looping video cover; see below
     duration?: number;                 // seconds
     startTime?: number;                // trim: begin playback here (seconds)
     endTime?: number;                  // trim: end playback here; crossfade respects this
@@ -96,6 +97,15 @@ Metadata is often available long before playback info. Pass an async function as
 - **Failure.** If a resolver throws, the track is removed from the queue and `PlaybackTrackResolveFailed` fires with `{ track, index, error }`. If it was the active track, playback moves to the next one (or stops if it was the last).
 - **Artwork.** `upgradeArtwork`, if set, runs once when the track enters the window, and its result replaces `artwork` everywhere (queue, now playing). Errors keep the old artwork.
 - `DownloadManager.download` resolves the track first if needed.
+
+### Animated artwork
+`type AnimatedArtwork = Artwork | { square?: Artwork; tall?: Artwork }`
+
+Each value is a short, cleanly looping video file (`.mp4`/`.mov`/`.m4v`, H.264 or HEVC) given as a URL, a `file://` path or a `require()`d asset. A plain value is the square (1:1) artwork; `tall` is the 3:4 artwork used on the full-screen lock screen.
+
+- iOS 26+: sent to the system Now Playing UI (lock screen, Control Center, Dynamic Island) as `MPMediaItemAnimatedArtwork`. Remote videos are downloaded once and kept in `Caches/EverythingPlayer/AnimatedArtwork` (the 40 most recently used are kept). The first frame is used as the preview image. HLS (`.m3u8`) sources aren't supported, so resolve them to a progressive file first.
+- iOS < 26: ignored, except that when `artwork` is unset the video's first frame becomes the static artwork.
+- Android and Electron: kept on the track (and in downloads) but not shown. Media3 and the Media Session API only take still images.
 
 > Open question: the draft used snake_case (`streaming_info`, `user_agent`, ...). camelCase is used here to match RNTP; revert if you prefer the original.
 
@@ -239,11 +249,12 @@ Rules carried over from the reference implementation:
 - Crossfade is skipped for tracks shorter than twice the fade length, for `RepeatMode.Track`, and cancelled by a manual skip.
 
 ### DJ crossfade
-`updateOptions({ djCrossfade: true })` (default `false`) turns the crossfade into a beat-matched mix. `setCrossFade(seconds)` still sets the target length (it must be > 0).
-- Both tracks are beat-tracked on device (onset envelope → tempo → beat and bar phase). The incoming track's intro is analysed ahead of time: from the decode-ahead buffer for SABR/HLS, otherwise by cueing it muted for ~16 s.
-- The incoming track is time-stretched (pitch preserved, up to ±8 %, with half/double-tempo matching) to the outgoing tempo and dropped on a downbeat aligned to the outgoing bar grid. The mix length is rounded to whole bars and ends on or before `endTime`.
-- During the mix the beats stay phase-locked with small rate nudges. The bass swaps on a bar boundary at the midpoint. Afterwards the new track glides back to the normal rate over ~12 s.
-- If either track has no confident steady beat, or the tempos are too far apart, it falls back to the regular crossfade.
+`updateOptions({ djCrossfade: true })` (default `false`) turns the crossfade into a planned DJ transition. `setCrossFade(seconds)` still sets the target length (it must be > 0). Each transition picks the first plan that fits:
+1. **Perfect align.** If the outgoing track's last 30 s contain the opening of the next track (a "w/ transition" edit, a continuous mix, an album segue), the next track starts at exactly that point (located to a few ms with a spectral-flux fingerprint match) and replaces the outgoing one with a 3 s level-matched crossfade, at normal speed and held in sync. Tracks that share an `album` but don't overlap are joined gaplessly: the next track starts where the outgoing one goes silent, with its leading silence skipped.
+2. **Intro / outro.** If the outgoing track has a quiet outro or the next track has a quiet intro (at least 4 s and at least the crossfade length, measured as more than 8 dB below the track's loud parts), the mix spans it (up to 30 s): the intro plays under the outro, so the next track's body arrives as the outgoing track ends, with the bass swapped at that point. It is beat-matched when both tracks have a steady tempo.
+3. **Crossfade length.** Otherwise both tracks are beat-tracked, the incoming one is time-stretched (pitch preserved, up to ±8 %, with half/double-tempo matching) to the outgoing tempo, and the mix is `crossFade` seconds rounded to whole bars, dropped on a downbeat, with the bass swapping at the midpoint. If either track has no confident steady beat or the tempos are too far apart, it is a regular crossfade.
+
+The analysis needs the outgoing track's tail and the next track's head ahead of time. Local files and direct URLs are decoded in the background for this (`AVAssetReader` / `MediaExtractor` / `decodeAudioData`). SABR and HLS use the decode-ahead buffer on iOS; otherwise the next track is cued muted for ~20 s and the outgoing tail is only known as it plays, so a perfect align can be missed there. During any beat-matched or aligned mix the tracks stay locked with small rate nudges; afterwards the new track glides back to the normal rate over ~12 s.
 
 ## Equalizer
 `setEqualizer(bands)` takes 10 gains in dB (−12…+12) for 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz.

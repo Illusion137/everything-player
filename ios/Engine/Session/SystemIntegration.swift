@@ -8,6 +8,8 @@ final class EPAudioSession {
   var onWillResignActive: (() -> Void)?
   var onMediaServicesReset: (() -> Void)?
   private var tokens: [NSObjectProtocol] = []
+  private var remoteTask = UIBackgroundTaskIdentifier.invalid
+  private static let remoteHold: Double = 10
 
   init() {
     let center = NotificationCenter.default
@@ -45,6 +47,19 @@ final class EPAudioSession {
   func activate() {
     configure()
     try? AVAudioSession.sharedInstance().setActive(true)
+  }
+
+  func holdForRemotePlay() {
+    activate()
+    guard remoteTask == .invalid else { return }
+    remoteTask = UIApplication.shared.beginBackgroundTask { [weak self] in self?.releaseRemoteHold() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.remoteHold) { [weak self] in self?.releaseRemoteHold() }
+  }
+
+  private func releaseRemoteHold() {
+    guard remoteTask != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(remoteTask)
+    remoteTask = .invalid
   }
 }
 
@@ -104,15 +119,19 @@ final class EPRemoteCommands {
 }
 
 final class EPNowPlaying {
-  private var artworkURL: String?
+  private var artworkKey: String?
   private var artwork: MPMediaItemArtwork?
+  private var animatedKey: [String?]?
+  private var animated: [String: Any] = [:]
   private var info: [String: Any] = [:]
 
   func setTrack(_ track: EPTrack?) {
     guard let track else {
       info = [:]
-      artworkURL = nil
+      artworkKey = nil
       artwork = nil
+      animatedKey = nil
+      animated = [:]
       MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
       return
     }
@@ -121,12 +140,20 @@ final class EPNowPlaying {
       MPMediaItemPropertyArtist: track.artist,
     ]
     if let album = track.album { info[MPMediaItemPropertyAlbumTitle] = album }
-    if track.artwork != artworkURL {
-      artworkURL = track.artwork
+    let staticKey = track.artwork ?? (track.animatedArtwork ?? track.animatedArtworkTall).map { "animated:" + $0 }
+    if staticKey != artworkKey {
+      artworkKey = staticKey
       artwork = nil
-      loadArtwork(track.artwork)
+      loadArtwork(track)
     }
     if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
+    let nextAnimatedKey = [track.animatedArtwork, track.animatedArtworkTall]
+    if nextAnimatedKey != animatedKey {
+      animatedKey = nextAnimatedKey
+      animated = [:]
+      if #available(iOS 26.0, *) { animated = Self.animatedEntries(track) }
+    }
+    info.merge(animated) { _, new in new }
     MPNowPlayingInfoCenter.default().nowPlayingInfo = info
   }
 
@@ -140,17 +167,43 @@ final class EPNowPlaying {
     MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
   }
 
-  private func loadArtwork(_ urlString: String?) {
-    guard let urlString, let url = URL(string: urlString) else { return }
+  @available(iOS 26.0, *)
+  private static func animatedEntries(_ track: EPTrack) -> [String: Any] {
+    let supported = Set(MPNowPlayingInfoCenter.supportedAnimatedArtworkKeys)
+    let store = EPAnimatedArtworkStore.shared
+    var entries: [String: Any] = [:]
+    for (key, source) in [
+      (MPNowPlayingInfoProperty1x1AnimatedArtwork, track.animatedArtwork),
+      (MPNowPlayingInfoProperty3x4AnimatedArtwork, track.animatedArtworkTall),
+    ] {
+      guard let source, supported.contains(key) else { continue }
+      store.prefetch(source)
+      entries[key] = MPMediaItemAnimatedArtwork(
+        artworkID: source,
+        previewImageRequestHandler: { _, completion in store.preview(source, completion: completion) },
+        videoAssetFileURLRequestHandler: { _, completion in store.video(source, completion: completion) })
+    }
+    return entries
+  }
+
+  private func loadArtwork(_ track: EPTrack) {
+    let key = artworkKey
     let apply: (UIImage) -> Void = { [weak self] image in
       DispatchQueue.main.async {
-        guard let self, self.artworkURL == urlString else { return }
+        guard let self, self.artworkKey == key else { return }
         let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         self.artwork = art
         self.info[MPMediaItemPropertyArtwork] = art
         MPNowPlayingInfoCenter.default().nowPlayingInfo = self.info
       }
     }
+    guard let urlString = track.artwork else {
+      if let source = track.animatedArtwork ?? track.animatedArtworkTall {
+        EPAnimatedArtworkStore.shared.preview(source) { image in image.map(apply) }
+      }
+      return
+    }
+    guard let url = URL(string: urlString) else { return }
     if url.isFileURL {
       if let image = UIImage(contentsOfFile: url.path) { apply(image) }
       return

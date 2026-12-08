@@ -18,6 +18,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
@@ -31,58 +32,213 @@ data class EPBeatGrid(val period: Double, val anchor: Double, val confidence: Do
   fun downbeatAtOrBefore(time: Double): Double = anchor + floor((time - anchor) / (4 * period) + 1e-6) * 4 * period
 }
 
+class EPSpectrum(sampleRate: Double) {
+  val size: Int = 1 shl maxOf(8, kotlin.math.round(log2(sampleRate * 0.0464)).toInt())
+  private val window = FloatArray(size) { (0.5 - 0.5 * cos(2 * PI * it / size)).toFloat() }
+  private val cosTable = FloatArray(size / 2) { cos(-2 * PI * it / size).toFloat() }
+  private val sinTable = FloatArray(size / 2) { sin(-2 * PI * it / size).toFloat() }
+  private val bitReverse: IntArray
+  private val edges: IntArray
+  private val re = FloatArray(size)
+  private val im = FloatArray(size)
+
+  init {
+    val bits = Integer.numberOfTrailingZeros(size)
+    bitReverse = IntArray(size) { i ->
+      var r = 0
+      for (b in 0 until bits) if (i and (1 shl b) != 0) r = r or (1 shl (bits - 1 - b))
+      r
+    }
+    val e = IntArray(BANDS + 1) { i ->
+      val hz = LOW_HZ * (HIGH_HZ / LOW_HZ).pow(i.toDouble() / BANDS)
+      (hz * size / sampleRate).roundToInt()
+    }
+    for (i in 1 until e.size) if (e[i] <= e[i - 1]) e[i] = e[i - 1] + 1
+    edges = IntArray(e.size) { minOf(e[it], size / 2) }
+  }
+
+  fun bands(ring: FloatArray, end: Int): FloatArray {
+    val n = size
+    for (i in 0 until n) {
+      re[bitReverse[i]] = ring[(end + i) and (n - 1)] * window[i]
+      im[i] = 0f
+    }
+    var half = 1
+    while (half < n) {
+      val step = n / (half * 2)
+      var start = 0
+      while (start < n) {
+        for (k in 0 until half) {
+          val wr = cosTable[k * step]
+          val wi = sinTable[k * step]
+          val a = start + k
+          val b = a + half
+          val tr = re[b] * wr - im[b] * wi
+          val ti = re[b] * wi + im[b] * wr
+          re[b] = re[a] - tr
+          im[b] = im[a] - ti
+          re[a] += tr
+          im[a] += ti
+        }
+        start += half * 2
+      }
+      half *= 2
+    }
+    val out = FloatArray(BANDS)
+    for (b in 0 until BANDS) {
+      var e = 0f
+      val hi = minOf(n / 2, maxOf(edges[b] + 1, edges[b + 1]))
+      for (k in edges[b] until hi) e += re[k] * re[k] + im[k] * im[k]
+      out[b] = ln(1e-10 + e).toFloat()
+    }
+    return out
+  }
+
+  companion object {
+    const val BANDS = 24
+    const val LOW_HZ = 80.0
+    const val HIGH_HZ = 8000.0
+  }
+}
+
 class EPBeatAnalyzer {
+  private class Stream {
+    var expected = -1.0
+    var sampleRate = 0.0
+    var accFull = 0f
+    var accBass = 0f
+    var accCount = 0
+    var accStart = 0.0
+    var low = 0f
+    var alpha = 0f
+    var spectrum: EPSpectrum? = null
+    var ring = FloatArray(0)
+    var ringPos = 0
+    var filled = 0
+    var sinceFrame = 0
+  }
+
   private val full = HashMap<Int, Float>()
   private val bass = HashMap<Int, Float>()
+  private val spectra = HashMap<Int, FloatArray>()
   private var latest = 0
-  private var expected = -1.0
-  private var sampleRate = 0.0
-  private var accFull = 0f
-  private var accBass = 0f
-  private var accCount = 0
-  private var accStart = 0.0
-  private var low = 0f
-  private var alpha = 0f
+  private var latestFrame = 0
+  private val streams = arrayOf(Stream(), Stream())
 
   @Synchronized
-  fun push(interleaved: FloatArray, channels: Int, frames: Int, rate: Double, at: Double) {
+  fun push(interleaved: FloatArray, channels: Int, frames: Int, rate: Double, at: Double, stream: Int = 0) {
     if (channels <= 0 || frames <= 0 || rate <= 0 || !at.isFinite()) return
-    if (rate != sampleRate || abs(at - expected) > 0.02) {
-      sampleRate = rate
-      alpha = (1 - exp(-2 * PI * 150 / rate)).toFloat()
-      accFull = 0f
-      accBass = 0f
-      accCount = 0
-      accStart = at
-      low = 0f
+    val s = streams[stream]
+    if (rate != s.sampleRate || abs(at - s.expected) > 0.02) {
+      if (rate != s.sampleRate || s.spectrum == null) s.spectrum = EPSpectrum(rate)
+      s.sampleRate = rate
+      s.alpha = (1 - exp(-2 * PI * 150 / rate)).toFloat()
+      s.accFull = 0f
+      s.accBass = 0f
+      s.accCount = 0
+      s.accStart = at
+      s.low = 0f
+      s.ring = FloatArray(s.spectrum!!.size)
+      s.ringPos = 0
+      s.filled = 0
+      s.sinceFrame = 0
     }
+    val spectrum = s.spectrum!!
+    val size = spectrum.size
     val per = max(1, (rate * HOP).toInt())
+    val framePer = max(1, (rate * FRAME_HOP).roundToInt())
     val scale = 1f / channels
     for (f in 0 until frames) {
       var x = 0f
       for (c in 0 until channels) x += interleaved[f * channels + c]
       x *= scale
-      low += alpha * (x - low)
-      accFull += x * x
-      accBass += low * low
-      accCount++
-      if (accCount == per) {
-        val key = (accStart / HOP).roundToInt()
-        full[key] = accFull / per
-        bass[key] = accBass / per
+      s.low += s.alpha * (x - s.low)
+      s.accFull += x * x
+      s.accBass += s.low * s.low
+      s.accCount++
+      if (s.accCount == per) {
+        val key = (s.accStart / HOP).roundToInt()
+        full[key] = s.accFull / per
+        bass[key] = s.accBass / per
         latest = max(latest, key)
-        accStart += per / rate
-        accFull = 0f
-        accBass = 0f
-        accCount = 0
+        s.accStart += per / rate
+        s.accFull = 0f
+        s.accBass = 0f
+        s.accCount = 0
+      }
+      s.ring[s.ringPos] = x
+      s.ringPos = (s.ringPos + 1) and (size - 1)
+      s.filled++
+      s.sinceFrame++
+      if (s.sinceFrame >= framePer && s.filled >= size) {
+        s.sinceFrame = 0
+        val center = at + (f + 1 - size / 2) / rate
+        val key = (center / FRAME_HOP).roundToInt()
+        spectra[key] = spectrum.bands(s.ring, s.ringPos)
+        latestFrame = max(latestFrame, key)
       }
     }
-    expected = accStart + accCount / rate
+    s.expected = at + frames / rate
     if (full.size > 120_000) {
       val floor = latest - 60_000
       full.keys.removeAll { it < floor }
       bass.keys.removeAll { it < floor }
     }
+    if (spectra.size > 60_000) {
+      val floor = latestFrame - 30_000
+      spectra.keys.removeAll { it < floor }
+    }
+  }
+
+  fun fingerprints(from: Double, to: Double): Pair<Int, Array<FloatArray?>> {
+    val a = (from / FRAME_HOP).roundToInt()
+    val n = max(0, ((to - from) / FRAME_HOP).roundToInt())
+    val raw = synchronized(this) { Array(n + 2) { spectra[a - 2 + it] } }
+    val out = arrayOfNulls<FloatArray>(n)
+    for (i in 0 until n) {
+      val cur = raw[i + 2] ?: continue
+      val prev = raw[i] ?: continue
+      val d = FloatArray(cur.size) { cur[it] - prev[it] }
+      val mean = d.sum() / d.size
+      var norm = 0f
+      for (b in d.indices) {
+        d[b] -= mean
+        norm += d[b] * d[b]
+      }
+      norm = sqrt(norm)
+      for (b in d.indices) d[b] = if (norm > 1e-3f) d[b] / norm else 0f
+      out[i] = d
+    }
+    return a to out
+  }
+
+  fun loudness(from: Double, to: Double): Array<Float?> {
+    val a = (from / FRAME_HOP).roundToInt()
+    val n = max(0, ((to - from) / FRAME_HOP).roundToInt())
+    val energy = synchronized(this) {
+      Array(n) {
+        val x = full[(a + it) * 2]
+        val y = full[(a + it) * 2 + 1]
+        when {
+          x != null && y != null -> (x + y) / 2
+          else -> x ?: y
+        }
+      }
+    }
+    val radius = 20
+    val out = arrayOfNulls<Float>(n)
+    var sum = 0f
+    var count = 0
+    for (i in 0 until n + radius) {
+      if (i < n) energy[i]?.let { sum += it; count++ }
+      val drop = i - 2 * radius - 1
+      if (drop >= 0) energy[drop]?.let { sum -= it; count-- }
+      val center = i - radius
+      if (center in 0 until n && energy[center] != null && count > 0) {
+        out[center] = (10 * log10(1e-10 + max(0f, sum) / count)).toFloat()
+      }
+    }
+    return out
   }
 
   @Synchronized
@@ -218,6 +374,7 @@ class EPBeatAnalyzer {
 
   companion object {
     const val HOP = 0.005
+    const val FRAME_HOP = 0.01
   }
 }
 

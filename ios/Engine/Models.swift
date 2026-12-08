@@ -91,6 +91,8 @@ struct EPTrack: Codable {
   var artist: String
   var album: String?
   var artwork: String?
+  var animatedArtwork: String?
+  var animatedArtworkTall: String?
   var duration: Double?
   var startTime: Double?
   var endTime: Double?
@@ -225,9 +227,28 @@ enum EPEqualizer {
 }
 
 enum EPMix {
-  static let prepare: Double = 45
+  static let prepare: Double = 60
   static let planLead: Double = 10
-  static let cue: Double = 16
+  static let planInterval: Double = 1
+  static let startLead: Double = 1
+  static let cue: Double = 20
+  static let probe: Double = 45
+  static let alignWindow: Double = 30
+  static let alignHead: Double = 4.5
+  static let alignMatch: Double = 1.5
+  static let alignThreshold: Double = 0.4
+  static let alignMinOverlap: Double = 0.3
+  static let alignFade: Double = 3
+  static let segueFade: Double = 0.03
+  static let segueGap: Double = 0.3
+  static let silenceDb: Float = -55
+  static let silenceSkip: Double = 0.5
+  static let quietDb: Float = 8
+  static let minReference: Double = 20
+  static let minIntroData: Double = 8
+  static let introScan: Double = 45
+  static let minBlend: Double = 4
+  static let maxBlend: Double = 30
   static let minConfidence: Double = 0.15
   static let maxStretch: Double = 0.08
   static let gain: Double = 2

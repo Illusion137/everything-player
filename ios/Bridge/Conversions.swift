@@ -5,6 +5,7 @@ extension EPTrack {
   init(native t: NativeTrack) {
     self.init(
       id: t.id, title: t.title, artist: t.artist, album: t.album, artwork: t.artwork,
+      animatedArtwork: t.animatedArtwork, animatedArtworkTall: t.animatedArtworkTall,
       duration: t.duration, startTime: t.startTime, endTime: t.endTime, url: t.url,
       sabr: t.sabr.map(EPSabrInfo.init(native:)), userAgent: t.userAgent,
       contentType: t.contentType, headers: t.headers ?? [:], deferred: t.deferred)
@@ -13,6 +14,7 @@ extension EPTrack {
   var native: NativeTrack {
     NativeTrack(
       id: id, title: title, artist: artist, album: album, artwork: artwork,
+      animatedArtwork: animatedArtwork, animatedArtworkTall: animatedArtworkTall,
       duration: duration, startTime: startTime, endTime: endTime, url: url,
       sabr: sabr?.native, userAgent: userAgent, contentType: contentType,
       headers: headers.isEmpty ? nil : headers, deferred: deferred)
