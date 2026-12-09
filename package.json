@@ -1,6 +1,6 @@
 {
   "name": "react-native-everything-player",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Full-featured React Native media player (direct, HLS and YouTube SABR) built on Nitro Modules",
   "main": "./lib/commonjs/index.js",
   "module": "./lib/module/index.js",
@@ -37,7 +37,19 @@
       "types": "./lib/typescript/src/electron/preload.d.ts",
       "default": "./lib/commonjs/electron/preload.js"
     },
+    "./lyrics": {
+      "types": "./lib/typescript/src/lyrics/index.d.ts",
+      "react-native": "./src/lyrics/index.ts",
+      "default": "./lib/commonjs/lyrics/index.js"
+    },
     "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "lyrics": [
+        "./lib/typescript/src/lyrics/index.d.ts"
+      ]
+    }
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
