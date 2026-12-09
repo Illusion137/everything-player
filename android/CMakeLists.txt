@@ -11,6 +11,10 @@ add_compile_options(-DRN_SERIALIZABLE_STATE=1)
 # Define C++ library and add all sources
 add_library(${PACKAGE_NAME} SHARED
         src/main/cpp/cpp-adapter.cpp
+        ../cpp/HybridLyricsSync.cpp
+        ../cpp/lyrics/Text.cpp
+        ../cpp/lyrics/LyricsAlign.cpp
+        ../cpp/lyrics/LetterSync.cpp
 )
 
 # Add Nitrogen specs :)

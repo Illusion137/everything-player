@@ -32,6 +32,7 @@ internal object EPMix {
   const val MAX_STRETCH = 0.08
   const val GAIN = 2.0
   const val GLIDE_SECONDS = 12.0
+  const val SLIDE_MIN = 1.5
 }
 
 enum class EPMixKind { ALIGN, SEGUE, BLEND, BEAT }

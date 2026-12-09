@@ -617,6 +617,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
   private func promoteSecondary(lastIndex: Int?, lastId: String?, lastPosition: Double, newIndex: Int) {
     guard let next = secondary else { return }
     let glideFrom: Float? = mixPlan != nil ? next.rate : nil
+    NSLog("[EPDJ] promote fading=%d nextT=%.2f status=%@", fading ? 1 : 0, next.currentTime, String(describing: next.status))
     // Not mid-crossfade: the preloaded track may have been cued muted (DJ beat analysis
     // plays up to EPMix.cue seconds of its intro), so rewind it before it becomes audible.
     let rewind = !fading
@@ -690,6 +691,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
   }
 
   func pipeline(_ pipeline: EPPipeline, didChange status: EPPipelineStatus) {
+    NSLog("[EPDJ] status %@ %@ t=%.2f", pipeline === secondary ? "SEC" : (pipeline === primary ? "PRI" : "OLD"), String(describing: status), pipeline.currentTime)
     if pipeline === secondary {
       if status == .ended, fading { finishFade() }
       return
@@ -709,6 +711,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
   }
 
   func pipeline(_ pipeline: EPPipeline, didFail error: EPError) {
+    NSLog("[EPDJ] FAIL %@ %@", pipeline === secondary ? "SEC" : "PRI", error.message)
     if pipeline === secondary {
       if fading { cancelFade() } else {
         locked { secondary = nil }
@@ -770,6 +773,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
   }
 
   private func handleTrackEnded() {
+    NSLog("[EPDJ] trackEnded fading=%d sec=%d", fading ? 1 : 0, secondary != nil ? 1 : 0)
     let (mode, active) = locked { (repeatModeValue, activeIndex) }
     if mode == .track, let active {
       let start = locked { queue[active].trimStart }
@@ -846,6 +850,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
       let pipeline = makePipeline(for: nextTrack)
       pipeline.volume = canFade ? 0 : volume
       locked { secondary = pipeline }
+      NSLog("[EPDJ] secondary created %@ remaining=%.2f end=%.2f", nextTrack.id, remaining, end)
       resetMixSession()
       pipeline.load(at: nextTrack.trimStart)
     }
@@ -874,6 +879,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
   }
 
   private func beginFade(_ secondary: EPPipeline, quiet: Bool) {
+    NSLog("[EPDJ] beginFade quiet=%d", quiet ? 1 : 0)
     fading = true
     secondary.volume = 0
     secondary.bassCut = 1
@@ -941,6 +947,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
   }
 
   private func prepareMix(_ primary: EPPipeline, _ secondary: EPPipeline, end: Double, remaining: Double, fadeLength: Double) {
+    if Int(remaining * 10) % 20 == 0 { NSLog("[EPDJ] prepare rem=%.2f sec=%@ beats=%d/%d cov=%d cueing=%d plan=%d", remaining, String(describing: secondary.status), primary.beats != nil ? 1 : 0, secondary.beats != nil ? 1 : 0, (secondary.beats?.covered(from: secondary.track.trimStart, to: secondary.track.trimStart + EPMix.cue) ?? false) ? 1 : 0, cueing ? 1 : 0, mixPlan != nil ? 1 : 0) }
     switch secondary.status {
     case .ready, .playing, .buffering: break
     case .failed: return
@@ -985,6 +992,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
   }
 
   private func consider(_ plan: EPMixPlan?) {
+    NSLog("[EPDJ] consider plan=%@ pos=%.2f", plan.map { "\($0.kind) start=\($0.mixStart) in=\($0.inStart) dur=\($0.duration)" } ?? "nil", primary?.currentTime ?? -1)
     guard let primary, let secondary, !djFailed, mixPlan?.started != true,
           let end = primary.track.trimEnd(mediaDuration: primary.mediaDuration) else { return }
     let (fadeLength, rate) = locked { (crossfadeSeconds, Double(rateValue)) }
@@ -1001,11 +1009,14 @@ final class EPPlayerEngine: EPPipelineDelegate {
     secondary.volume = 0
     secondary.bassCut = plan.swapAt == nil ? 0 : 1
     secondary.rate = Float(rate * plan.ratio)
-    secondary.seek(to: plan.inStart)
+    if secondary.status == .playing || Swift.abs(secondary.currentTime - plan.inStart) > 0.05 {
+      secondary.seek(to: plan.inStart)
+    }
     startFadeTimer()
   }
 
-  private func failMix(_ secondary: EPPipeline) {
+  private func failMix(_ secondary: EPPipeline, rewind: Bool = true) {
+    NSLog("[EPDJ] failMix rewind=%d", rewind ? 1 : 0)
     djFailed = true
     if cueing {
       cueing = false
@@ -1013,13 +1024,27 @@ final class EPPlayerEngine: EPPipelineDelegate {
     }
     secondary.volume = 0
     secondary.rate = locked { rateValue }
-    if Swift.abs(secondary.currentTime - secondary.track.trimStart) > 0.05 { secondary.seek(to: secondary.track.trimStart) }
+    if rewind, Swift.abs(secondary.currentTime - secondary.track.trimStart) > 0.05 { secondary.seek(to: secondary.track.trimStart) }
   }
 
   private func abortMix() {
     guard let secondary else { return }
     endFade()
-    failMix(secondary)
+    failMix(secondary, rewind: false)
+  }
+
+  private func slideMix(_ plan: EPMixPlan, late: Double) {
+    guard plan.kind != .align else { return abortMix() }
+    let step = plan.outGrid.map { 4 * $0.period } ?? late
+    let shift = (late / step).rounded(.up) * step
+    var next = plan
+    next.mixStart += shift
+    next.duration -= shift
+    guard next.duration >= EPMix.slideMin else { return abortMix() }
+    next.outFade = min(next.outFade, next.duration)
+    next.inFade = min(next.inFade, next.duration)
+    next.swapAt = next.swapAt.map { max(0, min(next.duration, $0 - shift)) }
+    mixPlan = next
   }
 
   private func stepMix() {
@@ -1028,11 +1053,12 @@ final class EPPlayerEngine: EPPipelineDelegate {
     let elapsed = primary.currentTime - plan.mixStart
     if !plan.started {
       guard secondary.status == .ready || secondary.status == .playing else {
-        if elapsed > 0.5 { abortMix() }
+        if elapsed > 0.5 { slideMix(plan, late: elapsed) }
         return
       }
       guard elapsed >= -EPBlend.frameInterval * rate else { return }
       plan.started = true
+      NSLog("[EPDJ] mix started elapsed=%.3f sec=%.2f", elapsed, secondary.currentTime)
       plan.lastRate = secondary.rate
       mixPlan = plan
       secondary.play()

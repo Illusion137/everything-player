@@ -19,6 +19,7 @@ import androidx.media3.session.MediaSession
 import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -955,12 +956,12 @@ object EPPlayerEngine : EPPipelineDelegate {
     s.volume = 0f
     s.bassCut = if (plan.swapAt == null) 0f else 1f
     s.rate = (userRate * plan.ratio).toFloat()
-    s.seek(plan.inStart)
+    if (s.status == EPPipelineStatus.Playing || abs(s.currentTime - plan.inStart) > 0.05) s.seek(plan.inStart)
     main.removeCallbacks(fadeTick)
     main.post(fadeTick)
   }
 
-  private fun failMix(s: EPPipeline) {
+  private fun failMix(s: EPPipeline, rewind: Boolean = true) {
     djFailed = true
     if (cueing) {
       cueing = false
@@ -968,7 +969,24 @@ object EPPlayerEngine : EPPipelineDelegate {
     }
     s.volume = 0f
     s.rate = locked { rate }
-    if (abs(s.currentTime - s.track.trimStart) > 0.05) s.seek(s.track.trimStart)
+    if (rewind && abs(s.currentTime - s.track.trimStart) > 0.05) s.seek(s.track.trimStart)
+  }
+
+  private fun abortMix(s: EPPipeline) {
+    endFade()
+    failMix(s, rewind = false)
+  }
+
+  private fun slideMix(s: EPPipeline, plan: EPMixPlan, late: Double) {
+    if (plan.kind == EPMixKind.ALIGN) return abortMix(s)
+    val step = plan.outGrid?.let { 4 * it.period } ?: late
+    val shift = ceil(late / step) * step
+    if (plan.duration - shift < EPMix.SLIDE_MIN) return abortMix(s)
+    plan.mixStart += shift
+    plan.duration -= shift
+    plan.outFade = minOf(plan.outFade, plan.duration)
+    plan.inFade = minOf(plan.inFade, plan.duration)
+    plan.swapAt = plan.swapAt?.let { (it - shift).coerceIn(0.0, plan.duration) }
   }
 
   private fun stepMix() {
@@ -981,10 +999,7 @@ object EPPlayerEngine : EPPipelineDelegate {
     val elapsed = p.currentTime - plan.mixStart
     if (!plan.started) {
       if (s.status != EPPipelineStatus.Ready && s.status != EPPipelineStatus.Playing) {
-        if (elapsed > 0.5) {
-          endFade()
-          failMix(s)
-        }
+        if (elapsed > 0.5) slideMix(s, plan, elapsed)
         return
       }
       if (elapsed < -(FADE_FRAME_MS / 1000.0) * userRate) return

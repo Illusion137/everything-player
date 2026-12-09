@@ -52,6 +52,9 @@
         "language": "kotlin",
         "implementationClassName": "HybridSharePlay"
       }
+    },
+    "LyricsSync": {
+      "cpp": "HybridLyricsSync"
     }
   },
   "ignorePaths": [

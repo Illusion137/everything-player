@@ -2,6 +2,7 @@ import type { Platform } from '../internal/native'
 import { downloadsEngine } from './engine/ElectronDownloads'
 import { ElectronPlayer, setLocalMediaResolver } from './engine/ElectronPlayer'
 import { ElectronSharePlay } from './engine/ElectronSharePlay'
+import { ElectronLyrics } from './engine/ElectronLyrics'
 
 function artworkUri(artwork: unknown): string | undefined {
   if (typeof artwork === 'string') return artwork
@@ -21,5 +22,6 @@ export const electronPlatform: Platform = {
   },
   createDownloads: () => downloadsEngine(),
   createSharePlay: () => new ElectronSharePlay(),
+  createLyrics: () => new ElectronLyrics(),
   resolveArtwork: artworkUri,
 }

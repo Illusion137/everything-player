@@ -35,6 +35,7 @@ target_sources(
   # Shared Nitrogen C++ sources
   ../nitrogen/generated/shared/c++/HybridDownloadManagerSpec.cpp
   ../nitrogen/generated/shared/c++/HybridEverythingPlayerSpec.cpp
+  ../nitrogen/generated/shared/c++/HybridLyricsSyncSpec.cpp
   ../nitrogen/generated/shared/c++/HybridSharePlaySpec.cpp
   ../nitrogen/generated/shared/c++/HybridVideoSurfaceSpec.cpp
   ../nitrogen/generated/shared/c++/views/HybridVideoSurfaceComponent.cpp

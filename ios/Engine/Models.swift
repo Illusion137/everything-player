@@ -253,6 +253,7 @@ enum EPMix {
   static let maxStretch: Double = 0.08
   static let gain: Double = 2
   static let glideSeconds: Double = 12
+  static let slideMin: Double = 1.5
 }
 
 enum EPBlend {

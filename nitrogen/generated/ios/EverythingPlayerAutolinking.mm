@@ -14,6 +14,7 @@
 #include "HybridDownloadManagerSpecSwift.hpp"
 #include "HybridVideoSurfaceSpecSwift.hpp"
 #include "HybridSharePlaySpecSwift.hpp"
+#include "HybridLyricsSync.hpp"
 
 @interface EverythingPlayerAutolinking : NSObject
 @end
@@ -50,6 +51,15 @@
     []() -> std::shared_ptr<HybridObject> {
       std::shared_ptr<HybridSharePlaySpec> hybridObject = EverythingPlayer::EverythingPlayerAutolinking::createSharePlay();
       return hybridObject;
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "LyricsSync",
+    []() -> std::shared_ptr<HybridObject> {
+      static_assert(std::is_default_constructible_v<HybridLyricsSync>,
+                    "The HybridObject \"HybridLyricsSync\" is not default-constructible! "
+                    "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
+      return std::make_shared<HybridLyricsSync>();
     }
   );
 }

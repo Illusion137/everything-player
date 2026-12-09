@@ -34,6 +34,7 @@ export const MIX = {
   maxStretch: 0.08,
   gain: 2,
   glideSeconds: 12,
+  slideMin: 1.5,
   frameMs: 1000 / 60,
 }
 

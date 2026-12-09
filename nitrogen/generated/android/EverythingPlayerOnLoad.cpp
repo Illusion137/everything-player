@@ -32,6 +32,7 @@
 #include "JHybridVideoSurfaceSpec.hpp"
 #include "views/JHybridVideoSurfaceStateUpdater.hpp"
 #include <NitroModules/DefaultConstructableObject.hpp>
+#include "HybridLyricsSync.hpp"
 
 namespace margelo::nitro::everythingplayer {
 
@@ -119,6 +120,15 @@ void registerAllNatives() {
     "SharePlay",
     []() -> std::shared_ptr<HybridObject> {
       return JHybridSharePlaySpecImpl::create();
+    }
+  );
+  HybridObjectRegistry::registerHybridObjectConstructor(
+    "LyricsSync",
+    []() -> std::shared_ptr<HybridObject> {
+      static_assert(std::is_default_constructible_v<HybridLyricsSync>,
+                    "The HybridObject \"HybridLyricsSync\" is not default-constructible! "
+                    "Create a public constructor that takes zero arguments to be able to autolink this HybridObject.");
+      return std::make_shared<HybridLyricsSync>();
     }
   );
 }

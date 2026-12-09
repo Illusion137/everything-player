@@ -1042,11 +1042,11 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     secondary.volume = 0
     secondary.bassCut = plan.swapAt === undefined ? 0 : 1
     secondary.rate = this.rateValue * plan.ratio
-    secondary.seek(plan.inStart)
+    if (secondary.status === 'playing' || Math.abs(secondary.currentTime - plan.inStart) > 0.05) secondary.seek(plan.inStart)
     if (this.mixTimer === undefined) this.mixTimer = setInterval(() => this.stepMix(), MIX.frameMs)
   }
 
-  private failMix(secondary: Pipeline): void {
+  private failMix(secondary: Pipeline, rewind = true): void {
     this.djFailed = true
     if (this.cueing) {
       this.cueing = false
@@ -1055,7 +1055,24 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     secondary.volume = 0
     secondary.rate = this.rateValue
     const start = trimStart(secondary.track)
-    if (Math.abs(secondary.currentTime - start) > 0.05) secondary.seek(start)
+    if (rewind && Math.abs(secondary.currentTime - start) > 0.05) secondary.seek(start)
+  }
+
+  private abortMix(secondary: Pipeline): void {
+    this.endFade()
+    this.failMix(secondary, false)
+  }
+
+  private slideMix(secondary: Pipeline, plan: MixPlan, late: number): void {
+    if (plan.kind === 'align') return this.abortMix(secondary)
+    const step = plan.outGrid ? 4 * plan.outGrid.period : late
+    const shift = Math.ceil(late / step) * step
+    if (plan.duration - shift < MIX.slideMin) return this.abortMix(secondary)
+    plan.mixStart += shift
+    plan.duration -= shift
+    plan.outFade = Math.min(plan.outFade, plan.duration)
+    plan.inFade = Math.min(plan.inFade, plan.duration)
+    if (plan.swapAt !== undefined) plan.swapAt = Math.max(0, Math.min(plan.duration, plan.swapAt - shift))
   }
 
   private stepMix(): void {
@@ -1067,10 +1084,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     const elapsed = primary.currentTime - plan.mixStart
     if (!plan.started) {
       if (secondary.status !== 'ready' && secondary.status !== 'playing') {
-        if (elapsed > 0.5) {
-          this.endFade()
-          this.failMix(secondary)
-        }
+        if (elapsed > 0.5) this.slideMix(secondary, plan, elapsed)
         return
       }
       if (elapsed < -(MIX.frameMs / 1000) * rate) return

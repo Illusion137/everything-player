@@ -60,7 +60,7 @@ final class EPAudioGraph {
     idleWork?.cancel()
     let work = DispatchWorkItem { [weak self] in
       guard let self else { return }
-      if !self.renderers.allObjects.contains(where: { $0.isRendering }) { self.engine.pause() }
+      if !self.renderers.allObjects.contains(where: { $0.wantsToPlay }) { self.engine.pause() }
     }
     idleWork = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
@@ -122,8 +122,6 @@ final class EPAudioRenderer {
     }
     return levels.first?.rms ?? 0
   }
-
-  var isRendering: Bool { wantsToPlay && node.isPlaying }
 
   init() {
     let band = shelf.bands[0]
