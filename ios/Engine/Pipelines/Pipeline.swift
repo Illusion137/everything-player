@@ -1,3 +1,4 @@
+import CoreMedia
 import Foundation
 
 enum EPPipelineStatus: Equatable {
@@ -38,6 +39,21 @@ protocol EPPipeline: AnyObject {
   func seek(to seconds: Double)
   func teardown()
   func setVideoQuality(_ id: String?, range: EPVideoQualityRange) throws
+
+  /// Whether a rate change while playing is seamless. AVPlayer restarts its playback on each one (a short gap), so
+  /// rate locks and glides change its rate rarely, in large steps.
+  var smoothRate: Bool { get }
+  /// The host time at which this pipeline's clock reads `seconds`, while it plays; nil when it can't say.
+  func hostTime(at seconds: Double) -> CMTime?
+  /// Starts paused playback so that `seconds` plays at `hostTime`, at the pipeline's rate; false when it can't start
+  /// in sync (the caller then plays it the usual way).
+  func play(from seconds: Double, at hostTime: CMTime) -> Bool
+}
+
+extension EPPipeline {
+  var smoothRate: Bool { true }
+  func hostTime(at seconds: Double) -> CMTime? { nil }
+  func play(from seconds: Double, at hostTime: CMTime) -> Bool { false }
 }
 
 protocol EPSabrCallbackProvider: AnyObject {

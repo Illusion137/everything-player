@@ -16,6 +16,8 @@ struct EPMixPlan {
   var outGrid: EPBeatGrid?
   var inPeriod: Double = 0
   var started = false
+  /// Started at the host time the outgoing track reached mixStart, so the two run in step without a rate lock.
+  var synced = false
   var lastRate: Float = 0
   var frames = 0
 }

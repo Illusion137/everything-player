@@ -1182,6 +1182,17 @@ final class EPPlayerEngine: EPPipelineDelegate {
         if elapsed > 0.5 { slideMix(plan, late: elapsed) }
         return
       }
+      // Scheduled to start the moment the outgoing track reaches mixStart: AVPlayer takes ~100 ms to start on its own,
+      // which an aligned mix hears as an echo and a rate lock can't win back (each rate change restarts AVPlayer).
+      if secondary.status == .ready, elapsed >= -EPMix.syncLead * rate, elapsed < 0,
+         let host = primary.hostTime(at: plan.mixStart), secondary.play(from: plan.inStart, at: host) {
+        plan.started = true
+        plan.synced = true
+        plan.lastRate = secondary.rate
+        mixPlan = plan
+        NSLog("[EPDJ] mix scheduled in sync elapsed=%.3f", elapsed)
+        return
+      }
       guard elapsed >= -EPBlend.frameInterval * rate else { return }
       plan.started = true
       NSLog("[EPDJ] mix started elapsed=%.3f sec=%.2f", elapsed, secondary.currentTime)
@@ -1192,8 +1203,10 @@ final class EPPlayerEngine: EPPipelineDelegate {
     }
 
     plan.frames += 1
-    let locking = plan.kind == .align || plan.outGrid != nil
-    if locking, secondary.status == .playing, plan.frames % 6 == 0 {
+    let locking = !plan.synced && (plan.kind == .align || plan.outGrid != nil)
+    // A rate change that restarts playback is worth making only now and then.
+    let every = secondary.smoothRate ? 6 : 30
+    if locking, secondary.status == .playing, plan.frames % every == 0 {
       var error = (secondary.currentTime - plan.inStart) / plan.ratio - elapsed
       if let grid = plan.outGrid {
         var beats = (secondary.currentTime - plan.inStart) / plan.inPeriod - elapsed / grid.period
@@ -1203,7 +1216,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
       let seconds = error / rate
       let limit = Swift.abs(seconds) > 0.05 ? 0.06 : 0.02
       let target = Float(rate * plan.ratio * (1 + max(-limit, min(limit, -seconds * EPMix.gain))))
-      if Swift.abs(target - plan.lastRate) > 0.0005 {
+      if Swift.abs(target - plan.lastRate) > (secondary.smoothRate ? 0.0005 : 0.005) {
         secondary.rate = target
         plan.lastRate = target
       }
@@ -1232,7 +1245,9 @@ final class EPPlayerEngine: EPPipelineDelegate {
     guard let glide = rateGlide else { return }
     let user = locked { rateValue }
     let p = min(1, max(0, (primary.currentTime - glide.start) / EPMix.glideSeconds))
-    primary.rate = glide.from + (user - glide.from) * Float(EPBlend.ease(p))
+    let target = glide.from + (user - glide.from) * Float(EPBlend.ease(p))
+    // AVPlayer gaps on each rate change: there the glide moves in 1% steps, not every tick.
+    if p >= 1 || primary.smoothRate || Swift.abs(target - primary.rate) >= EPMix.coarseRateStep { primary.rate = target }
     if p >= 1 { rateGlide = nil }
   }
 

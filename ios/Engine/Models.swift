@@ -272,6 +272,10 @@ enum EPMix {
   static let maxStretch: Double = 0.08
   static let gain: Double = 2
   static let glideSeconds: Double = 12
+  /// How far ahead of mixStart the incoming track is prerolled and scheduled to start in sync.
+  static let syncLead: Double = 0.5
+  /// The smallest rate step for a pipeline whose rate changes aren't seamless (each one is a short gap).
+  static let coarseRateStep: Float = 0.01
   static let slideMin: Double = 1.5
 }
 

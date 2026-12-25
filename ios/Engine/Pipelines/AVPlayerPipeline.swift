@@ -223,6 +223,7 @@ final class EPAVPlayerPipeline: NSObject, EPPipeline, EPVideoFrameSource {
   }
 
   private func startPlayer() {
+    player.automaticallyWaitsToMinimizeStalling = true
     if #available(iOS 16.0, *) { player.defaultRate = desiredRate }
     player.playImmediately(atRate: desiredRate)
   }
@@ -264,7 +265,36 @@ final class EPAVPlayerPipeline: NSObject, EPPipeline, EPVideoFrameSource {
     playWhenReady = true
     guard item?.status == .readyToPlay, pendingSeek == nil, frozenPosition == nil else { return }
     if status == .ended { return }
+    // Already playing (a track that took over mid-mix): starting it again would restart its playback.
+    if player.timeControlStatus == .playing, player.rate == desiredRate { return }
     startPlayer()
+  }
+
+  var smoothRate: Bool { false }
+
+  func hostTime(at seconds: Double) -> CMTime? {
+    guard !released, player.rate != 0, let timebase = item?.timebase else { return nil }
+    let host = CMSyncConvertTime(CMTime(seconds: seconds, preferredTimescale: 48000), from: timebase, to: CMClockGetHostTimeClock())
+    return host.isValid ? host : nil
+  }
+
+  func play(from seconds: Double, at hostTime: CMTime) -> Bool {
+    guard !released, item?.status == .readyToPlay, pendingSeek == nil, frozenPosition == nil, status != .ended, player.rate == 0 else {
+      return false
+    }
+    playWhenReady = true
+    let rate = desiredRate
+    // A start at a host time needs the player not to wait for buffering on its own; startPlayer turns that back on.
+    player.automaticallyWaitsToMinimizeStalling = false
+    player.preroll(atRate: rate) { [weak self] _ in
+      DispatchQueue.main.async {
+        guard let self, !self.released, self.playWhenReady, self.player.rate == 0 else { return }
+        if #available(iOS 16.0, *) { self.player.defaultRate = rate }
+        // A host time already past starts at once, from where `seconds` would have played by now.
+        self.player.setRate(rate, time: CMTime(seconds: seconds, preferredTimescale: 48000), atHostTime: hostTime)
+      }
+    }
+    return true
   }
 
   func pause() {
