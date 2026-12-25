@@ -25,6 +25,8 @@ final class EPMediaCache {
     let config = URLSessionConfiguration.default
     config.requestCachePolicy = .reloadIgnoringLocalCacheData
     config.urlCache = nil
+    // A stuck request fails soon and is retried (send), so a slow origin doesn't hold playback for a minute.
+    config.timeoutIntervalForRequest = 15
     session = URLSession(configuration: config)
   }
 
@@ -147,10 +149,7 @@ final class EPMediaCache {
     var request = URLRequest(url: url)
     headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
     request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
-    let (_, response) = try await session.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      throw EPError(.networkError, "HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1) for \(url.absoluteString)")
-    }
+    let (_, http) = try await send(request)
     var length = http.expectedContentLength
     if let range = http.value(forHTTPHeaderField: "Content-Range"), let total = range.split(separator: "/").last, let n = Int64(total) {
       length = n
@@ -168,15 +167,41 @@ final class EPMediaCache {
     var request = URLRequest(url: url)
     headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
     request.setValue("bytes=\(start)-\(end)", forHTTPHeaderField: "Range")
-    let (data, response) = try await session.data(for: request)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      throw EPError(.networkError, "HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1) for \(url.absoluteString)")
-    }
+    let (data, http) = try await send(request)
     let body = http.statusCode == 200 && data.count > Int(end - start + 1)
       ? data.subdata(in: Int(start)..<min(data.count, Int(end) + 1))
       : data
     store(chunk: body, index: index, for: url)
     return body
+  }
+
+  /// Waits between attempts at a request that failed transiently (5xx, 408, 429, a timeout or a dropped connection).
+  static let retryDelays: [Double] = [0.5, 1, 2]
+
+  /// The request's 2xx response, retried through short network humps. Other 4xx answers are a source error (the
+  /// media isn't there), which isn't retried here or by the engine; what's still failing after the retries is a
+  /// network error, which the engine recovers from by reloading.
+  private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    var attempt = 0
+    while true {
+      try Task.checkCancellation()
+      do {
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw EPError(.networkError, "No HTTP response for \(request.url?.absoluteString ?? "")") }
+        if (200..<300).contains(http.statusCode) { return (data, http) }
+        let status = http.statusCode
+        let transient = status >= 500 || status == 408 || status == 429
+        let error = EPError(transient ? .networkError : .sourceError, "HTTP \(status) for \(request.url?.absoluteString ?? "")")
+        guard transient, attempt < Self.retryDelays.count else { throw error }
+      } catch let error as EPError where error.code == .sourceError {
+        throw error
+      } catch {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
+        guard attempt < Self.retryDelays.count else { throw EPError.from(error, default: .networkError) }
+      }
+      try await Task.sleep(nanoseconds: UInt64(Self.retryDelays[attempt] * 1_000_000_000))
+      attempt += 1
+    }
   }
 
   func prefetch(_ url: URL, headers: [String: String], bytes: Int64) {

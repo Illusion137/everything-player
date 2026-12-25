@@ -348,6 +348,11 @@ open class EPExoPipeline(
   }
 
   protected open fun mapError(error: PlaybackException): EPError? {
+    // A 4xx other than 408/429 means the media isn't there: not a network hump worth reloading for.
+    val status = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+    if (status != null && status in 400..499 && status != 408 && status != 429) {
+      return EPError(EPErrorCode.SOURCE_ERROR, error.message ?: error.errorCodeName)
+    }
     val code = when (error.errorCode) {
       in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED -> EPErrorCode.NETWORK_ERROR
       in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED -> EPErrorCode.DECODE_ERROR

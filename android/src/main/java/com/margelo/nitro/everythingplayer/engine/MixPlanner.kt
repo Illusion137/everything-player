@@ -3,7 +3,19 @@ package com.margelo.nitro.everythingplayer.engine
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
+
+/** Reloading a track that failed on the network; see EPPlayerEngine.recover. */
+internal object EPRecover {
+  /** Waits between reloads: doubling from the first, up to the last */
+  const val FIRST_DELAY_MS = 1_000L
+  const val MAX_DELAY_MS = 15_000L
+  /** How long a track keeps being reloaded before its error is reported */
+  const val WINDOW_MS = 10 * 60_000L
+  /** Buffering or loading this long without the position moving counts as a network failure */
+  const val STALL_TIMEOUT_MS = 20_000L
+  /** Playing this long ends a recovery, so a later failure starts again from the first delay */
+  const val HEALTHY_MS = 30_000L
+}
 
 internal object EPMix {
   const val PREPARE = 60.0
@@ -91,6 +103,12 @@ object EPMixPlanner {
     return if (room >= minimum) room else Double.POSITIVE_INFINITY
   }
 
+  /** The longest a mix may run, in the outgoing track's time: the crossfade setting, at the playback rate. */
+  private fun cap(r: EPMixRequest) = r.fadeLength * r.rate
+
+  /** Phrase lengths a beat mix may take, in bars, longest first. */
+  private val PHRASE_BARS = doubleArrayOf(16.0, 8.0, 4.0, 2.0, 1.0)
+
   private fun flatten(frames: Array<FloatArray?>): Pair<FloatArray, BooleanArray> {
     val bands = EPSpectrum.BANDS
     val values = FloatArray(frames.size * bands)
@@ -170,7 +188,7 @@ object EPMixPlanner {
     val offset = ((aBase + bestD - bBase) + shift) * HOP
     val mixStart = maxOf(r.inStart + offset, earliest(r))
     if (mixStart >= r.outEnd - EPMix.ALIGN_MIN_OVERLAP) return null
-    val duration = minOf(r.outEnd - mixStart, EPMix.ALIGN_FADE)
+    val duration = minOf(r.outEnd - mixStart, EPMix.ALIGN_FADE, cap(r))
     return EPMixPlan(EPMixKind.ALIGN, mixStart, mixStart - offset, duration, duration, duration, null)
   }
 
@@ -182,9 +200,10 @@ object EPMixPlanner {
       val last = out.indexOfLast { (it ?: -100f) > EPMix.SILENCE_DB }
       end = if (last >= 0) minOf(r.outEnd, tail + (last + 1) * HOP + EPMix.SEGUE_GAP) else tail + EPMix.SEGUE_GAP
     }
-    val mixStart = end - EPMix.SEGUE_FADE
+    val fade = minOf(EPMix.SEGUE_FADE, cap(r))
+    val mixStart = end - fade
     if (mixStart < earliest(r)) return null
-    return EPMixPlan(EPMixKind.SEGUE, mixStart, firstAudible(r), EPMix.SEGUE_FADE, EPMix.SEGUE_FADE, EPMix.SEGUE_FADE, null)
+    return EPMixPlan(EPMixKind.SEGUE, mixStart, firstAudible(r), fade, fade, fade, null)
   }
 
   private fun firstAudible(r: EPMixRequest): Double {
@@ -256,7 +275,7 @@ object EPMixPlanner {
     val useOutro = outro >= significant
     val useIntro = intro >= significant
     if (!useOutro && !useIntro) return null
-    var duration = minOf(EPMix.MAX_BLEND, maxOf(if (useOutro) outro else 0.0, if (useIntro) intro else 0.0, r.fadeLength))
+    var duration = minOf(EPMix.MAX_BLEND, cap(r), maxOf(if (useOutro) outro else 0.0, if (useIntro) intro else 0.0, r.fadeLength))
     val minimum = maxOf(EPMix.MIN_BLEND, r.fadeLength * 0.5)
     duration = minOf(duration, r.outEnd - earliest(r), (r.outEnd - r.outStart) / 2, inRoom(r, inFrom, minimum))
     if (duration < minimum) return null
@@ -265,7 +284,8 @@ object EPMixPlanner {
     if (match != null) {
       val grid = match.outGrid
       val bar = 4 * grid.period
-      var start = grid.downbeatAtOrBefore(r.outEnd - duration)
+      // The first downbeat inside the window, so the mix stays within the crossfade.
+      var start = grid.downbeatAtOrAfter(r.outEnd - duration)
       if (start < earliest(r)) start += bar
       val inStart = match.inGrid.downbeatAtOrAfter(inFrom)
       if (r.outEnd - start >= minimum && inStart < inFrom + bar + 0.01) {
@@ -293,22 +313,30 @@ object EPMixPlanner {
     match ?: return null
     val grid = match.outGrid
     val inStart = match.inGrid.downbeatAtOrAfter(r.inStart)
-    val minBeats = if (r.vocalsEnd == null) EPMix.MIN_BEATS else EPMix.MIN_LYRIC_BEATS
-    var beats = maxOf(EPMix.MIN_BEATS, (r.fadeLength * r.rate / grid.period / 4).roundToLong() * 4.0)
-    val room = inRoom(r, inStart, EPMix.MIN_BEATS * match.inPeriod)
-    if (room.isFinite()) beats = minOf(beats, kotlin.math.floor(room / match.inPeriod / 4) * 4)
+    val minBars = (if (r.vocalsEnd == null) EPMix.MIN_BEATS else EPMix.MIN_LYRIC_BEATS) / 4
+    val room = inRoom(r, inStart, minBars * 4 * match.inPeriod)
     val earliest = maxOf(r.position + 2 * grid.period, r.vocalsEnd ?: Double.NEGATIVE_INFINITY)
-    var mixStart = grid.downbeatAtOrBefore(r.outEnd - beats * grid.period)
-    while (mixStart < earliest && beats > minBeats) {
-      beats -= 4
-      mixStart = grid.downbeatAtOrBefore(r.outEnd - beats * grid.period)
+    // The longest phrase that fits in the crossfade and before the incoming vocals, and starts after now and after the
+    // outgoing vocals; none fitting is a plain crossfade.
+    var bars = 0.0
+    var mixStart = 0.0
+    for (candidate in PHRASE_BARS) {
+      if (candidate < minBars || candidate * 4 * grid.period > cap(r) + 0.01 || candidate * 4 * match.inPeriod > room + 0.01) continue
+      val start = grid.downbeatAtOrBefore(r.outEnd - candidate * 4 * grid.period)
+      if (start >= earliest) {
+        bars = candidate
+        mixStart = start
+        break
+      }
     }
     val inTo = minOf(r.inStart + EPMix.CUE, r.inEnd ?: Double.POSITIVE_INFINITY)
-    if (mixStart < earliest || inStart >= inTo) return null
-    val duration = beats * grid.period
+    if (bars == 0.0 || inStart >= inTo) return null
+    val duration = bars * 4 * grid.period
+    // The bass goes over on the bar at the middle (the end, for a one-bar mix).
+    val swapBars = if (bars >= 2) kotlin.math.floor(bars / 2) else 1.0
     return EPMixPlan(
       EPMixKind.BEAT, mixStart, inStart, duration, duration / 2, duration / 2,
-      maxOf(4.0, kotlin.math.floor(beats / 8) * 4) * grid.period, match.ratio, grid, match.inPeriod,
+      swapBars * 4 * grid.period, match.ratio, grid, match.inPeriod,
     )
   }
 }

@@ -8,6 +8,8 @@ import androidx.core.content.ContextCompat
 import android.media.AudioAttributes as PlatformAudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -26,6 +28,13 @@ import kotlin.math.sin
 private enum class EPProbeState { IDLE, PENDING, DONE, FAILED }
 
 private class EPRateGlide(val from: Float, val start: Double)
+
+/** A track being reloaded after it failed on the network (or stalled), at the position it got to. */
+private class EPRecovery(val trackId: String, var position: Double, val since: Long) {
+  var attempts = 0
+  var pending = false
+  var playingSince: Long? = null
+}
 
 private fun epEase(p: Double): Double {
   val x = p.coerceIn(0.0, 1.0)
@@ -90,6 +99,16 @@ object EPPlayerEngine : EPPipelineDelegate {
   private val planner = Executors.newSingleThreadExecutor()
   private var rateGlide: EPRateGlide? = null
   private var resumeAfterFocusGain = false
+  private var interrupted = false
+  private var recovery: EPRecovery? = null
+  private var stallPosition = 0.0
+  private var stallSince: Long? = null
+  private val recoveryTick = Runnable { reloadForRecovery() }
+  private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+    override fun onAvailable(network: Network) {
+      main.post { recoverNow() }
+    }
+  }
   @Volatile private var snapshot = EPProgress(0.0, 0.0, 0.0)
 
   var session: MediaSession? = null
@@ -132,6 +151,10 @@ object EPPlayerEngine : EPPipelineDelegate {
     qualityRange = options.videoQualityRange
     EPMediaCache.configure(appContext, options.cacheMaxSizeMB, options.cacheMaxAgeSeconds, options.persistentCache)
     isSetup = true
+    // Set up again (a reload of the JS side): the callback is registered once.
+    val connectivity = appContext.getSystemService(ConnectivityManager::class.java)
+    runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
+    runCatching { connectivity?.registerDefaultNetworkCallback(networkCallback) }
     onMain {
       audioFocus = EPAudioFocus(appContext, { change -> handleFocusChange(change) }, { becomingNoisy() })
       main.removeCallbacks(tick)
@@ -451,6 +474,8 @@ object EPPlayerEngine : EPPipelineDelegate {
   fun play() {
     locked { playWhenReady = true }
     onMain {
+      // Asked to play: whatever took focus is over (taking it back doesn't report a gain).
+      interrupted = false
       audioFocus?.request()
       startService()
       val st = getState()
@@ -473,9 +498,12 @@ object EPPlayerEngine : EPPipelineDelegate {
   fun pause() {
     locked { playWhenReady = false }
     onMain {
+      val recovering = recovery?.pending == true
+      cancelRecovery()
       primary?.pause()
       secondary?.pause()
-      syncState()
+      // A failed track waiting to be reloaded: paused now, and play() reloads it.
+      if (recovering) setState(EPState.PAUSED) else syncState()
     }
   }
 
@@ -485,6 +513,7 @@ object EPPlayerEngine : EPPipelineDelegate {
       pendingSeek = null
     }
     onMain {
+      cancelRecovery()
       releasePipelines()
       sabrPool.clear()
       setState(EPState.STOPPED)
@@ -501,6 +530,7 @@ object EPPlayerEngine : EPPipelineDelegate {
       hasPlayed = false
     }
     onMain {
+      cancelRecovery()
       releasePipelines()
       sabrPool.clear()
       setState(EPState.NONE)
@@ -523,6 +553,12 @@ object EPPlayerEngine : EPPipelineDelegate {
     } ?: return
     onProgress?.invoke(getProgress(), getActiveIndex(), currentTrackId())
     onMain {
+      // Waiting to reload a failed track: reload it at the new position now.
+      if (recovery?.pending == true) {
+        recovery?.position = target
+        recoverNow()
+        return@onMain
+      }
       cancelFade()
       if (rateGlide != null) {
         rateGlide = null
@@ -609,6 +645,7 @@ object EPPlayerEngine : EPPipelineDelegate {
       promoteSecondary(lastIndex, lastId, lastPosition, index)
       return
     }
+    cancelRecovery()
     locked { activeIndex = index }
     emitActiveChange(lastIndex, lastId, lastPosition)
     loadActive(initialPosition)
@@ -688,7 +725,14 @@ object EPPlayerEngine : EPPipelineDelegate {
     }
     if (pipeline !== primary) return
     when (status) {
-      EPPipelineStatus.Ready, EPPipelineStatus.Playing -> locked { pendingSeek = null }
+      EPPipelineStatus.Ready, EPPipelineStatus.Playing -> {
+        locked { pendingSeek = null }
+        val r = recovery
+        if (status == EPPipelineStatus.Playing && r != null && r.playingSince == null) {
+          r.playingSince = SystemClock.elapsedRealtime()
+          r.attempts = 0
+        }
+      }
       EPPipelineStatus.Ended -> {
         handleTrackEnded()
         return
@@ -710,12 +754,92 @@ object EPPlayerEngine : EPPipelineDelegate {
       return
     }
     if (pipeline !== primary) return
+    if (recover(pipeline, error)) return
+    recovery = null
     locked {
       lastError = error
       pendingSeek = null
     }
     setState(EPState.ERROR, error)
     onError?.invoke(error)
+  }
+
+  /**
+   * Schedules a reload of the active track after it failed on the network (the media host answering 5xx, timing out
+   * or the connection dropping) while it should be playing, at the position it reached: state stays BUFFERING
+   * meanwhile. Reloads back off from EPRecover.FIRST_DELAY_MS to MAX_DELAY_MS, and go at once when the network comes
+   * back; after EPRecover.WINDOW_MS of failing the error is reported. False when it isn't one to recover from.
+   */
+  private fun recover(pipeline: EPPipeline, error: EPError): Boolean {
+    if (error.errorCode != EPErrorCode.NETWORK_ERROR || !isPlayWhenReady() || interrupted || pipeline.track.id != currentTrackId()) return false
+    val now = SystemClock.elapsedRealtime()
+    val position = locked { pendingSeek } ?: pipeline.currentTime
+    val r = recovery?.takeIf { it.trackId == pipeline.track.id && (it.playingSince?.let { since -> now - since < EPRecover.HEALTHY_MS } ?: true) }
+      ?: EPRecovery(pipeline.track.id, position, now)
+    if (now - r.since >= EPRecover.WINDOW_MS) return false
+    main.removeCallbacks(recoveryTick)
+    r.position = position
+    r.playingSince = null
+    r.pending = true
+    recovery = r
+    val delay = minOf(EPRecover.MAX_DELAY_MS, EPRecover.FIRST_DELAY_MS shl minOf(r.attempts, 10))
+    android.util.Log.w("EPNet", "${r.trackId} failed (${error.message}) at $position; reloading in ${delay}ms (attempt ${r.attempts + 1})")
+    setState(EPState.BUFFERING)
+    main.postDelayed(recoveryTick, delay)
+    return true
+  }
+
+  private fun reloadForRecovery() {
+    val r = recovery ?: return
+    if (!r.pending) return
+    r.pending = false
+    if (!isPlayWhenReady() || interrupted || currentTrackId() != r.trackId) {
+      recovery = null
+      return
+    }
+    // A stalled track that started playing again by itself needs no reload.
+    if (primary?.status == EPPipelineStatus.Playing) {
+      r.playingSince = SystemClock.elapsedRealtime()
+      return
+    }
+    r.attempts += 1
+    stallSince = null
+    loadActive(r.position)
+  }
+
+  /** The network is back (or the position changed): a reload that's waiting goes now. */
+  private fun recoverNow() {
+    if (recovery?.pending != true) return
+    main.removeCallbacks(recoveryTick)
+    reloadForRecovery()
+  }
+
+  private fun cancelRecovery() {
+    main.removeCallbacks(recoveryTick)
+    recovery = null
+    stallSince = null
+  }
+
+  /** Buffering (or loading) with the position stuck for EPRecover.STALL_TIMEOUT_MS counts as a network failure. */
+  private fun watchStall(p: EPPipeline) {
+    val stuck = p.status == EPPipelineStatus.Buffering || p.status == EPPipelineStatus.Loading
+    if (!stuck || interrupted || fading || recovery?.pending == true) {
+      stallSince = null
+      val since = recovery?.playingSince
+      if (since != null && SystemClock.elapsedRealtime() - since >= EPRecover.HEALTHY_MS) recovery = null
+      return
+    }
+    val now = SystemClock.elapsedRealtime()
+    val position = p.currentTime
+    val since = stallSince
+    if (since == null || abs(position - stallPosition) >= 0.05) {
+      stallPosition = position
+      stallSince = now
+      return
+    }
+    if (now - since < EPRecover.STALL_TIMEOUT_MS) return
+    stallSince = null
+    recover(p, EPError(EPErrorCode.NETWORK_ERROR, "No progress for ${EPRecover.STALL_TIMEOUT_MS / 1000}s while buffering"))
   }
 
   override fun onPipelineDuration(pipeline: EPPipeline) {}
@@ -794,6 +918,7 @@ object EPPlayerEngine : EPPipelineDelegate {
     val p = primary ?: return
     if (!::appContext.isInitialized) return
     if (!isPlayWhenReady()) return
+    watchStall(p)
     applyRateGlide(p)
     val track = p.track
     val fadeLength = locked { crossfadeSeconds }
@@ -1115,16 +1240,21 @@ object EPPlayerEngine : EPPipelineDelegate {
     val auto = setupOptions.autoHandleInterruptions
     when (change) {
       AudioManager.AUDIOFOCUS_LOSS -> {
+        interrupted = true
+        cancelRecovery()
         resumeAfterFocusGain = false
         if (auto) pause()
         onRemote?.invoke(EPRemoteEvent.Duck(paused = true, permanent = true))
       }
       AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+        interrupted = true
+        cancelRecovery()
         resumeAfterFocusGain = getState() == EPState.PLAYING || getState() == EPState.BUFFERING
         if (auto) pause()
         onRemote?.invoke(EPRemoteEvent.Duck(paused = true, permanent = false))
       }
       AudioManager.AUDIOFOCUS_GAIN -> {
+        interrupted = false
         val resume = resumeAfterFocusGain
         resumeAfterFocusGain = false
         if (resume && auto) play()

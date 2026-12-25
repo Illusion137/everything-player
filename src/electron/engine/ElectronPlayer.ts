@@ -77,6 +77,29 @@ function copyTrack(track: NativeTrack): NativeTrack {
   }
 }
 
+/** Reloading a track that failed on the network; see ElectronPlayer.recover. */
+const RECOVER = {
+  /** Waits between reloads: doubling from the first, up to the last */
+  firstDelayMs: 1000,
+  maxDelayMs: 15_000,
+  /** How long a track keeps being reloaded before its error is reported */
+  windowMs: 10 * 60_000,
+  /** Buffering or loading this long without the position moving counts as a network failure */
+  stallTimeoutMs: 20_000,
+  /** Playing this long ends a recovery, so a later failure starts again from the first delay */
+  healthyMs: 30_000,
+}
+
+/** A track being reloaded after it failed on the network (or stalled), at the position it got to. */
+interface Recovery {
+  trackId: string
+  position: number
+  since: number
+  attempts: number
+  timer: ReturnType<typeof setTimeout> | undefined
+  playingSince: number | undefined
+}
+
 const ease = (p: number) => {
   const x = Math.min(1, Math.max(0, p))
   return x * x * (3 - 2 * x)
@@ -115,6 +138,8 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
   private ticks = 0
   private tickTimer: ReturnType<typeof setInterval> | undefined
   private progressTimer: ReturnType<typeof setInterval> | undefined
+  private recovery: Recovery | undefined
+  private stall: { position: number; since: number } | undefined
   private readonly media = new MediaSessionBridge()
 
   private onStateChange: ((e: NativePlaybackStateEvent) => void) | undefined
@@ -128,6 +153,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
   constructor(private readonly ready: Promise<void> = Promise.resolve()) {
     this.media.handler = (e) => this.handleRemote(e)
     this.media.isPlaying = () => this.state === 'playing'
+    globalThis.addEventListener?.('online', () => this.recoverNow())
   }
 
   isSetup(): boolean {
@@ -462,14 +488,19 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
 
   pause(): void {
     this.playWhenReady = false
+    const recovering = this.recovery?.timer !== undefined
+    this.cancelRecovery()
     this.primary?.pause()
     this.secondary?.pause()
-    this.syncState()
+    // A failed track waiting to be reloaded: paused now, and play() reloads it.
+    if (recovering) this.setState('paused')
+    else this.syncState()
   }
 
   stop(): void {
     this.playWhenReady = false
     this.pendingSeek = undefined
+    this.cancelRecovery()
     this.releasePipelines()
     sabrServices.pool.clear()
     this.setState('stopped')
@@ -482,6 +513,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     this.queue = []
     this.activeIndex = undefined
     this.hasPlayed = false
+    this.cancelRecovery()
     this.releasePipelines()
     sabrServices.pool.clear()
     this.setState('none')
@@ -501,6 +533,12 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     const target = Math.min(Math.max(seconds, start), upper)
     this.pendingSeek = target
     this.onProgress?.(this.progressEvent())
+    // Waiting to reload a failed track: reload it at the new position now.
+    if (this.recovery?.timer !== undefined) {
+      this.recovery.position = target
+      this.recoverNow()
+      return
+    }
     this.cancelFade()
     if (this.rateGlide && this.primary) {
       this.rateGlide = undefined
@@ -674,6 +712,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
       this.promoteSecondary(lastIndex, lastId, lastPosition, index)
       return
     }
+    this.cancelRecovery()
     this.activeIndex = index
     this.emitActiveChange(lastIndex, lastId, lastPosition)
     this.loadActive(initialPosition)
@@ -767,6 +806,10 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
       case 'playing':
         this.pendingSeek = undefined
         this.updateVideoSource()
+        if (status === 'playing' && this.recovery && this.recovery.playingSince === undefined) {
+          this.recovery.playingSince = Date.now()
+          this.recovery.attempts = 0
+        }
         break
       case 'ended':
         this.handleTrackEnded()
@@ -785,10 +828,90 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
       return
     }
     if (pipeline !== this.primary) return
+    if (this.recover(pipeline, error)) return
+    this.recovery = undefined
     this.lastError = error
     this.pendingSeek = undefined
     this.setState('error', error)
     this.onError?.(error.toNative(pipeline.track.id))
+  }
+
+  /**
+   * Schedules a reload of the active track after it failed on the network (the media host answering 5xx, timing out
+   * or the connection dropping) while it should be playing, at the position it reached: state stays `buffering`
+   * meanwhile. Reloads back off from RECOVER.firstDelayMs to maxDelayMs, and go at once when the network comes back;
+   * after RECOVER.windowMs of failing the error is reported. False when it isn't one to recover from.
+   */
+  private recover(pipeline: Pipeline, error: EPError): boolean {
+    if (error.code !== 'network-error' || !this.playWhenReady || pipeline.track.id !== this.currentTrackId()) return false
+    const now = Date.now()
+    const position = this.pendingSeek ?? pipeline.currentTime
+    const previous = this.recovery
+    const r: Recovery = previous && previous.trackId === pipeline.track.id && (previous.playingSince === undefined || now - previous.playingSince < RECOVER.healthyMs)
+      ? previous
+      : { trackId: pipeline.track.id, position, since: now, attempts: 0, timer: undefined, playingSince: undefined }
+    if (now - r.since >= RECOVER.windowMs) return false
+    if (r.timer !== undefined) clearTimeout(r.timer)
+    r.position = position
+    r.playingSince = undefined
+    const delay = Math.min(RECOVER.maxDelayMs, RECOVER.firstDelayMs * 2 ** r.attempts)
+    r.timer = setTimeout(() => this.reloadForRecovery(), delay)
+    this.recovery = r
+    console.warn(`[EPNet] ${r.trackId} failed (${error.message}) at ${position.toFixed(2)}; reloading in ${delay}ms (attempt ${r.attempts + 1})`)
+    this.setState('buffering')
+    return true
+  }
+
+  private reloadForRecovery(): void {
+    const r = this.recovery
+    if (!r || r.timer === undefined) return
+    r.timer = undefined
+    if (!this.playWhenReady || this.currentTrackId() !== r.trackId) {
+      this.recovery = undefined
+      return
+    }
+    // A stalled track that started playing again by itself needs no reload.
+    if (this.primary?.status === 'playing') {
+      r.playingSince = Date.now()
+      return
+    }
+    r.attempts += 1
+    this.stall = undefined
+    this.loadActive(r.position)
+  }
+
+  /** The network is back (or the position changed): a reload that's waiting goes now. */
+  private recoverNow(): void {
+    const timer = this.recovery?.timer
+    if (timer === undefined) return
+    clearTimeout(timer)
+    this.reloadForRecovery()
+  }
+
+  private cancelRecovery(): void {
+    if (this.recovery?.timer !== undefined) clearTimeout(this.recovery.timer)
+    this.recovery = undefined
+    this.stall = undefined
+  }
+
+  /** Buffering (or loading) with the position stuck for RECOVER.stallTimeoutMs counts as a network failure. */
+  private watchStall(primary: Pipeline): void {
+    const stuck = primary.status === 'buffering' || primary.status === 'loading'
+    if (!stuck || this.fading || this.recovery?.timer !== undefined) {
+      this.stall = undefined
+      const since = this.recovery?.playingSince
+      if (since !== undefined && Date.now() - since >= RECOVER.healthyMs) this.recovery = undefined
+      return
+    }
+    const now = Date.now()
+    const position = primary.currentTime
+    if (!this.stall || Math.abs(this.stall.position - position) >= 0.05) {
+      this.stall = { position, since: now }
+      return
+    }
+    if (now - this.stall.since < RECOVER.stallTimeoutMs) return
+    this.stall = undefined
+    this.recover(primary, new EPError('network-error', `No progress for ${RECOVER.stallTimeoutMs / 1000}s while buffering`))
   }
 
   pipelineDuration(pipeline: Pipeline): void {
@@ -904,6 +1027,7 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     this.ticks += 1
     if (this.ticks % 300 === 0) this.warmUpcomingSabr()
     if (this.ticks % 10 === 0) this.refreshNowPlaying()
+    this.watchStall(primary)
     this.applyRateGlide(primary)
     const track = primary.track
     const fadeLength = this.crossfadeSeconds

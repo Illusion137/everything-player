@@ -130,6 +130,12 @@ function inRoom(r: MixRequest, inStart: number, minimum: number): number {
   return room >= minimum ? room : Infinity
 }
 
+/** The longest a mix may run, in the outgoing track's time: the crossfade setting, at the playback rate. */
+const cap = (r: MixRequest) => r.fadeLength * r.rate
+
+/** Phrase lengths a beat mix may take, in bars, longest first. */
+const PHRASE_BARS = [16, 8, 4, 2, 1]
+
 function flatten(frames: (Float32Array | undefined)[]): { values: Float32Array; valid: Uint8Array } {
   const values = new Float32Array(frames.length * BANDS)
   const valid = new Uint8Array(frames.length)
@@ -160,7 +166,7 @@ function alignPlan(r: MixRequest, offset: number | undefined): MixPlan | undefin
   if (offset === undefined) return undefined
   const mixStart = Math.max(r.inStart + offset, earliest(r))
   if (mixStart >= r.outEnd - MIX.alignMinOverlap) return undefined
-  const duration = Math.min(r.outEnd - mixStart, MIX.alignFade)
+  const duration = Math.min(r.outEnd - mixStart, MIX.alignFade, cap(r))
   return makePlan('align', mixStart, mixStart - offset, duration, duration, duration, undefined)
 }
 
@@ -253,9 +259,10 @@ function segue(r: MixRequest): MixPlan | undefined {
     }
     end = last >= 0 ? Math.min(r.outEnd, tail + (last + 1) * FRAME_HOP + MIX.segueGap) : tail + MIX.segueGap
   }
-  const mixStart = end - MIX.segueFade
+  const fade = Math.min(MIX.segueFade, cap(r))
+  const mixStart = end - fade
   if (mixStart < earliest(r)) return undefined
-  return makePlan('segue', mixStart, firstAudible(r), MIX.segueFade, MIX.segueFade, MIX.segueFade, undefined)
+  return makePlan('segue', mixStart, firstAudible(r), fade, fade, fade, undefined)
 }
 
 function firstAudible(r: MixRequest): number {
@@ -331,7 +338,7 @@ function blend(r: MixRequest, match: BeatMatch | undefined): MixPlan | undefined
   const useOutro = outro >= significant
   const useIntro = intro >= significant
   if (!useOutro && !useIntro) return undefined
-  let duration = Math.min(MIX.maxBlend, Math.max(useOutro ? outro : 0, useIntro ? intro : 0, r.fadeLength))
+  let duration = Math.min(MIX.maxBlend, cap(r), Math.max(useOutro ? outro : 0, useIntro ? intro : 0, r.fadeLength))
   const minimum = Math.max(MIX.minBlend, r.fadeLength * 0.5)
   duration = Math.min(duration, r.outEnd - earliest(r), (r.outEnd - r.outStart) / 2, inRoom(r, inFrom, minimum))
   if (duration < minimum) return undefined
@@ -340,7 +347,8 @@ function blend(r: MixRequest, match: BeatMatch | undefined): MixPlan | undefined
   if (match) {
     const grid = match.outGrid
     const bar = 4 * grid.period
-    let start = downbeatAtOrBefore(grid, r.outEnd - duration)
+    // The first downbeat inside the window, so the mix stays within the crossfade.
+    let start = downbeatAtOrAfter(grid, r.outEnd - duration)
     if (start < earliest(r)) start += bar
     const inStart = downbeatAtOrAfter(match.inGrid, inFrom)
     if (r.outEnd - start >= minimum && inStart < inFrom + bar + 0.01) {
@@ -369,27 +377,26 @@ function beat(r: MixRequest, match: BeatMatch | undefined): MixPlan | undefined 
   if (!match) return undefined
   const grid = match.outGrid
   const inStart = downbeatAtOrAfter(match.inGrid, r.inStart)
-  const minBeats = r.vocalsEnd === undefined ? MIX.minBeats : MIX.minLyricBeats
-  let beats = Math.max(MIX.minBeats, Math.round((r.fadeLength * r.rate) / grid.period / 4) * 4)
-  beats = Math.min(beats, Math.floor(inRoom(r, inStart, MIX.minBeats * match.inPeriod) / match.inPeriod / 4) * 4)
+  const minBars = (r.vocalsEnd === undefined ? MIX.minBeats : MIX.minLyricBeats) / 4
+  const room = inRoom(r, inStart, minBars * 4 * match.inPeriod)
   const first = Math.max(r.position + 2 * grid.period, r.vocalsEnd ?? -Infinity)
-  let mixStart = downbeatAtOrBefore(grid, r.outEnd - beats * grid.period)
-  while (mixStart < first && beats > minBeats) {
-    beats -= 4
-    mixStart = downbeatAtOrBefore(grid, r.outEnd - beats * grid.period)
+  // The longest phrase that fits in the crossfade and before the incoming vocals, and starts after now and after the
+  // outgoing vocals; none fitting is a plain crossfade.
+  let chosen: { bars: number; start: number } | undefined
+  for (const bars of PHRASE_BARS) {
+    if (bars < minBars || bars * 4 * grid.period > cap(r) + 0.01 || bars * 4 * match.inPeriod > room + 0.01) continue
+    const start = downbeatAtOrBefore(grid, r.outEnd - bars * 4 * grid.period)
+    if (start >= first) {
+      chosen = { bars, start }
+      break
+    }
   }
   const inTo = Math.min(r.inStart + MIX.cue, r.inEnd ?? Infinity)
-  if (mixStart < first || inStart >= inTo) return undefined
-  const duration = beats * grid.period
-  const plan = makePlan(
-    'beat',
-    mixStart,
-    inStart,
-    duration,
-    duration / 2,
-    duration / 2,
-    Math.max(4, Math.floor(beats / 8) * 4) * grid.period
-  )
+  if (!chosen || inStart >= inTo) return undefined
+  const duration = chosen.bars * 4 * grid.period
+  // The bass goes over on the bar at the middle (the end, for a one-bar mix).
+  const swapBars = chosen.bars >= 2 ? Math.floor(chosen.bars / 2) : 1
+  const plan = makePlan('beat', chosen.start, inStart, duration, duration / 2, duration / 2, swapBars * 4 * grid.period)
   plan.ratio = match.ratio
   plan.outGrid = grid
   plan.inPeriod = match.inPeriod

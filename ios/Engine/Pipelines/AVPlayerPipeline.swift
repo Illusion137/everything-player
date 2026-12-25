@@ -17,6 +17,8 @@ final class EPAVPlayerPipeline: NSObject, EPPipeline, EPVideoFrameSource {
   private var pendingSeek: Double?
   private var frozenPosition: Double?
   private var playWhenReady = false
+  /// Ran dry while playing: AVPlayer may give up and pause, and is started again once it can keep up.
+  private var stalled = false
   private var desiredRate: Float = 1
   private var released = false
   private let timeLock = NSLock()
@@ -163,6 +165,9 @@ final class EPAVPlayerPipeline: NSObject, EPPipeline, EPVideoFrameSource {
       player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
         DispatchQueue.main.async { self?.timeControlChanged(player.timeControlStatus) }
       },
+      item.observe(\.isPlaybackLikelyToKeepUp, options: [.new]) { [weak self] item, _ in
+        DispatchQueue.main.async { self?.keepUpChanged(item) }
+      },
     ]
     let center = NotificationCenter.default
     notificationTokens = [
@@ -170,8 +175,14 @@ final class EPAVPlayerPipeline: NSObject, EPPipeline, EPVideoFrameSource {
         self?.setStatus(.ended)
       },
       center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: item, queue: .main) { [weak self] note in
+        guard let self else { return }
         let err = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
-        self?.fail(EPError.from(err ?? EPError(.sourceError, "Failed to play to end"), default: .sourceError))
+        self.fail(self.loader?.lastError ?? EPError.from(err ?? EPError(.sourceError, "Failed to play to end"), default: .sourceError))
+      },
+      center.addObserver(forName: .AVPlayerItemPlaybackStalled, object: item, queue: .main) { [weak self] _ in
+        guard let self, !self.released, self.playWhenReady else { return }
+        self.stalled = true
+        if self.status == .playing { self.setStatus(.buffering) }
       },
     ]
   }
@@ -190,7 +201,7 @@ final class EPAVPlayerPipeline: NSObject, EPPipeline, EPVideoFrameSource {
         becameReady()
       }
     case .failed:
-      fail(EPError.from(item.error ?? EPError(.sourceError, "Item failed"), default: .sourceError))
+      fail(loader?.lastError ?? EPError.from(item.error ?? EPError(.sourceError, "Item failed"), default: .sourceError))
     default:
       break
     }
@@ -219,13 +230,24 @@ final class EPAVPlayerPipeline: NSObject, EPPipeline, EPVideoFrameSource {
   private func timeControlChanged(_ control: AVPlayer.TimeControlStatus) {
     guard !released, item?.status == .readyToPlay, pendingSeek == nil, frozenPosition == nil else { return }
     switch control {
-    case .playing: setStatus(.playing)
+    case .playing:
+      stalled = false
+      setStatus(.playing)
     case .waitingToPlayAtSpecifiedRate:
       if player.reasonForWaitingToPlay != .noItemToPlay { setStatus(.buffering) }
     case .paused:
-      if status != .ended && !playWhenReady { setStatus(.ready) }
+      if status == .ended { break }
+      // Paused by a stall, not by us: still buffering, and keepUpChanged starts it again.
+      if playWhenReady && stalled { setStatus(.buffering) } else if !playWhenReady { setStatus(.ready) }
     @unknown default: break
     }
+  }
+
+  private func keepUpChanged(_ item: AVPlayerItem) {
+    guard !released, item === self.item, item.isPlaybackLikelyToKeepUp, stalled, playWhenReady, status != .ended,
+          player.timeControlStatus == .paused, pendingSeek == nil, frozenPosition == nil else { return }
+    stalled = false
+    startPlayer()
   }
 
   private func updateDuration(_ time: CMTime) {
@@ -247,6 +269,7 @@ final class EPAVPlayerPipeline: NSObject, EPPipeline, EPVideoFrameSource {
 
   func pause() {
     playWhenReady = false
+    stalled = false
     player.pause()
     if status == .playing || status == .buffering { setStatus(.ready) }
   }

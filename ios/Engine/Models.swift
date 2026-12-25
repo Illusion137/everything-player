@@ -37,8 +37,13 @@ struct EPError: Error, CustomStringConvertible {
 
   static func from(_ error: Error, default code: EPErrorCode = .unknown) -> EPError {
     if let e = error as? EPError { return e }
-    let ns = error as NSError
-    if ns.domain == NSURLErrorDomain { return EPError(.networkError, ns.localizedDescription) }
+    // AVFoundation wraps the cause (a URL error, or one of ours) as its underlying error.
+    var ns: NSError? = error as NSError
+    while let n = ns {
+      if let e = (n as Error) as? EPError { return e }
+      if n.domain == NSURLErrorDomain { return EPError(.networkError, n.localizedDescription) }
+      ns = n.userInfo[NSUnderlyingErrorKey] as? NSError
+    }
     return EPError(code, String(describing: error))
   }
 }
@@ -268,6 +273,18 @@ enum EPMix {
   static let gain: Double = 2
   static let glideSeconds: Double = 12
   static let slideMin: Double = 1.5
+}
+
+enum EPRecover {
+  /// Waits between reloads of a track that failed on the network: doubling from the first, up to the last
+  static let firstDelay: Double = 1
+  static let maxDelay: Double = 15
+  /// How long a track keeps being reloaded before its error is reported
+  static let window: Double = 10 * 60
+  /// Buffering or loading this long without the position moving counts as a network failure
+  static let stallTimeout: Double = 20
+  /// Playing this long ends a recovery, so a later failure starts again from the first delay
+  static let healthy: Double = 30
 }
 
 enum EPBlend {

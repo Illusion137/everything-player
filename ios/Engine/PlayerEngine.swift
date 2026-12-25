@@ -1,4 +1,5 @@
 import AVFoundation
+import Network
 
 enum EPLocalMedia {
   case file(URL)
@@ -19,6 +20,16 @@ private enum EPProbeState {
 private struct EPRateGlide {
   var from: Float
   var start: Double
+}
+
+/// A track being reloaded after it failed on the network (or stalled), at the position it got to.
+private struct EPRecovery {
+  var trackId: String
+  var position: Double
+  var since: Double
+  var attempts = 0
+  var pending: DispatchWorkItem?
+  var playingSince: Double?
 }
 
 struct EPActiveTrackChange {
@@ -79,6 +90,10 @@ final class EPPlayerEngine: EPPipelineDelegate {
   private var tickTimer: DispatchSourceTimer?
   private var progressTimer: DispatchSourceTimer?
   private var resumeAfterInterruption = false
+  private var interrupted = false
+  private var recovery: EPRecovery?
+  private var stallWatch: (position: Double, since: Double)?
+  private let pathMonitor = NWPathMonitor()
 
   private let session = EPAudioSession()
   private let remote = EPRemoteCommands()
@@ -99,6 +114,11 @@ final class EPPlayerEngine: EPPipelineDelegate {
       guard let self, self.locked({ self.playWhenReady }) else { return }
       self.session.activate()
     }
+    pathMonitor.pathUpdateHandler = { [weak self] path in
+      guard path.status == .satisfied else { return }
+      DispatchQueue.main.async { self?.recoverNow() }
+    }
+    pathMonitor.start(queue: DispatchQueue(label: "everythingplayer.path"))
     session.onMediaServicesReset = { [weak self] in
       guard let self else { return }
       self.session.configure()
@@ -432,6 +452,8 @@ final class EPPlayerEngine: EPPipelineDelegate {
   func play() {
     locked { playWhenReady = true }
     onMain {
+      // Asked to play: an interruption that never reported its end is over.
+      self.interrupted = false
       self.session.activate()
       if self.getState() == .ended || self.getState() == .stopped || self.primary == nil {
         guard self.getActiveIndex() != nil else { return }
@@ -449,9 +471,12 @@ final class EPPlayerEngine: EPPipelineDelegate {
   func pause() {
     locked { playWhenReady = false }
     onMain {
+      let recovering = self.recovery?.pending != nil
+      self.cancelRecovery()
       self.primary?.pause()
       self.secondary?.pause()
-      self.syncState()
+      // A failed track waiting to be reloaded: paused now, and play() reloads it.
+      if recovering { self.setState(.paused) } else { self.syncState() }
     }
   }
 
@@ -461,6 +486,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
       pendingSeek = nil
     }
     onMain {
+      self.cancelRecovery()
       self.releasePipelines()
       self.sabrPool.clear()
       self.setState(.stopped)
@@ -477,6 +503,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
       hasPlayed = false
     }
     onMain {
+      self.cancelRecovery()
       self.releasePipelines()
       self.sabrPool.clear()
       self.setState(.none)
@@ -505,6 +532,12 @@ final class EPPlayerEngine: EPPipelineDelegate {
     let progress = getProgress()
     onProgress?(progress, getActiveIndex(), currentTrackId())
     onMain {
+      // Waiting to reload a failed track: reload it at the new position now.
+      if self.recovery?.pending != nil {
+        self.recovery?.position = target
+        self.recoverNow()
+        return
+      }
       self.cancelFade()
       if self.rateGlide != nil {
         self.rateGlide = nil
@@ -611,6 +644,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
       promoteSecondary(lastIndex: lastIndex, lastId: lastId, lastPosition: lastPosition, newIndex: index)
       return
     }
+    cancelRecovery()
     locked { activeIndex = index }
     emitActiveChange(lastIndex: lastIndex, lastTrackId: lastId, lastPosition: lastPosition)
     loadActive(at: initialPosition)
@@ -703,6 +737,10 @@ final class EPPlayerEngine: EPPipelineDelegate {
     case .ready, .playing:
       locked { pendingSeek = nil }
       if let source = pipeline.videoSource { EPVideoHub.shared.setSource(source) }
+      if status == .playing, recovery != nil, recovery?.playingSince == nil {
+        recovery?.playingSince = ProcessInfo.processInfo.systemUptime
+        recovery?.attempts = 0
+      }
     case .ended:
       handleTrackEnded()
       return
@@ -723,6 +761,8 @@ final class EPPlayerEngine: EPPipelineDelegate {
       return
     }
     guard pipeline === primary else { return }
+    if recover(from: pipeline, error: error) { return }
+    recovery = nil
     locked {
       lastError = error
       pendingSeek = nil
@@ -772,6 +812,83 @@ final class EPPlayerEngine: EPPipelineDelegate {
   private func emitActiveChange(lastIndex: Int?, lastTrackId: String?, lastPosition: Double) {
     let (index, id) = locked { (activeIndex, currentTrackId()) }
     onActiveTrackChanged?(EPActiveTrackChange(lastIndex: lastIndex, lastTrackId: lastTrackId, lastPosition: lastPosition, index: index, trackId: id))
+  }
+
+  /**
+   Schedules a reload of the active track after it failed on the network (the media host answering 5xx, timing out
+   or the connection dropping) while it should be playing, at the position it reached: state stays `.buffering`
+   meanwhile. Reloads back off from EPRecover.firstDelay to maxDelay, and go at once when the network comes back;
+   after EPRecover.window of failing the error is reported. False when it isn't one to recover from.
+   */
+  private func recover(from pipeline: EPPipeline, error: EPError) -> Bool {
+    guard error.code == .networkError, locked({ playWhenReady }), !interrupted, pipeline.track.id == currentTrackId() else { return false }
+    let now = ProcessInfo.processInfo.systemUptime
+    let position = locked { pendingSeek } ?? pipeline.currentTime
+    var r = recovery.flatMap { r in
+      r.trackId == pipeline.track.id && (r.playingSince.map { now - $0 < EPRecover.healthy } ?? true) ? r : nil
+    } ?? EPRecovery(trackId: pipeline.track.id, position: position, since: now)
+    guard now - r.since < EPRecover.window else { return false }
+    r.pending?.cancel()
+    r.position = position
+    r.playingSince = nil
+    let delay = min(EPRecover.maxDelay, EPRecover.firstDelay * pow(2, Double(r.attempts)))
+    let work = DispatchWorkItem { [weak self] in self?.reloadForRecovery() }
+    r.pending = work
+    recovery = r
+    NSLog("[EPNet] %@ failed (%@) at %.2f; reloading in %.0fs (attempt %d)", r.trackId, error.message, position, delay, r.attempts + 1)
+    setState(.buffering)
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    return true
+  }
+
+  private func reloadForRecovery() {
+    guard var r = recovery, r.pending != nil else { return }
+    r.pending = nil
+    guard locked({ playWhenReady }), !interrupted, currentTrackId() == r.trackId else {
+      recovery = nil
+      return
+    }
+    // A stalled track that started playing again by itself needs no reload.
+    if let primary, primary.status == .playing {
+      r.playingSince = ProcessInfo.processInfo.systemUptime
+      recovery = r
+      return
+    }
+    r.attempts += 1
+    recovery = r
+    stallWatch = nil
+    loadActive(at: r.position)
+  }
+
+  /// The network is back (or the position changed): a reload that's waiting goes now.
+  private func recoverNow() {
+    guard let work = recovery?.pending else { return }
+    work.cancel()
+    reloadForRecovery()
+  }
+
+  private func cancelRecovery() {
+    recovery?.pending?.cancel()
+    recovery = nil
+    stallWatch = nil
+  }
+
+  /// Buffering (or loading) with the position stuck for EPRecover.stallTimeout counts as a network failure.
+  private func watchStall(_ primary: EPPipeline) {
+    guard primary.status == .buffering || primary.status == .loading, !interrupted, !fading, recovery?.pending == nil else {
+      stallWatch = nil
+      if let since = recovery?.playingSince, ProcessInfo.processInfo.systemUptime - since >= EPRecover.healthy { recovery = nil }
+      return
+    }
+    let now = ProcessInfo.processInfo.systemUptime
+    let position = primary.currentTime
+    guard let watch = stallWatch, Swift.abs(watch.position - position) < 0.05 else {
+      stallWatch = (position, now)
+      return
+    }
+    guard now - watch.since >= EPRecover.stallTimeout else { return }
+    stallWatch = nil
+    _ = recover(from: primary, error: EPError(.networkError, "No progress for \(Int(EPRecover.stallTimeout))s while buffering"))
   }
 
   private func handleTrackEnded() {
@@ -836,6 +953,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
     guard let primary, locked({ playWhenReady }) else { return }
     sabrTicks += 1
     if sabrTicks % 300 == 0 { warmUpcomingSabr() }
+    watchStall(primary)
     applyRateGlide(primary)
     let (track, fadeLength, mode, volume, djOption) = locked { (primary.track, crossfadeSeconds, repeatModeValue, volumeValue, updateOptions.djCrossfade) }
     guard let end = track.trimEnd(mediaDuration: primary.mediaDuration) else { return }
@@ -1206,7 +1324,9 @@ final class EPPlayerEngine: EPPipelineDelegate {
 
   private func handleInterruption(began: Bool, shouldResume: Bool) {
     let auto = locked { setupOptions.autoHandleInterruptions }
+    interrupted = began
     if began {
+      cancelRecovery()
       resumeAfterInterruption = getState() == .playing || getState() == .buffering
       if auto { pause() }
       onRemote?(.duck(paused: true, permanent: false))

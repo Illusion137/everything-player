@@ -61,6 +61,12 @@ enum EPMixPlanner {
     return room >= minimum ? room : .infinity
   }
 
+  /// The longest a mix may run, in the outgoing track's time: the crossfade setting, at the playback rate.
+  private static func cap(_ r: EPMixRequest) -> Double { r.fadeLength * r.rate }
+
+  /// Phrase lengths a beat mix may take, in bars, longest first.
+  static let phraseBars: [Double] = [16, 8, 4, 2, 1]
+
   private static func flatten(_ frames: [[Float]?]) -> (values: [Float], valid: [Bool]) {
     let bands = EPSpectrum.bands
     var values = [Float](repeating: 0, count: frames.count * bands)
@@ -128,7 +134,7 @@ enum EPMixPlanner {
     let offset = (Double(a.base + best.d - b.base) + shift) * hop
     let mixStart = max(r.inStart + offset, earliest(r))
     guard mixStart < r.outEnd - EPMix.alignMinOverlap else { return nil }
-    let duration = min(r.outEnd - mixStart, EPMix.alignFade)
+    let duration = min(r.outEnd - mixStart, EPMix.alignFade, cap(r))
     return EPMixPlan(
       kind: .align, mixStart: mixStart, inStart: mixStart - offset,
       duration: duration, outFade: duration, inFade: duration, swapAt: nil)
@@ -145,11 +151,12 @@ enum EPMixPlanner {
         end = tail + EPMix.segueGap
       }
     }
-    let mixStart = end - EPMix.segueFade
+    let fade = min(EPMix.segueFade, cap(r))
+    let mixStart = end - fade
     guard mixStart >= earliest(r) else { return nil }
     return EPMixPlan(
       kind: .segue, mixStart: mixStart, inStart: firstAudible(r),
-      duration: EPMix.segueFade, outFade: EPMix.segueFade, inFade: EPMix.segueFade, swapAt: nil)
+      duration: fade, outFade: fade, inFade: fade, swapAt: nil)
   }
 
   private static func firstAudible(_ r: EPMixRequest) -> Double {
@@ -227,7 +234,7 @@ enum EPMixPlanner {
     let useOutro = outro >= significant
     let useIntro = intro >= significant
     guard useOutro || useIntro else { return nil }
-    var duration = min(EPMix.maxBlend, max(useOutro ? outro : 0, useIntro ? intro : 0, r.fadeLength))
+    var duration = min(EPMix.maxBlend, cap(r), max(useOutro ? outro : 0, useIntro ? intro : 0, r.fadeLength))
     let minimum = max(EPMix.minBlend, r.fadeLength * 0.5)
     duration = min(duration, r.outEnd - earliest(r), (r.outEnd - r.outStart) / 2, inRoom(r, from: inFrom, minimum: minimum))
     guard duration >= minimum else { return nil }
@@ -238,7 +245,8 @@ enum EPMixPlanner {
     if let match {
       let grid = match.outGrid
       let bar = 4 * grid.period
-      var start = grid.downbeat(atOrBefore: r.outEnd - duration)
+      // The first downbeat inside the window, so the mix stays within the crossfade.
+      var start = grid.downbeat(atOrAfter: r.outEnd - duration)
       if start < earliest(r) { start += bar }
       let inStart = match.inGrid.downbeat(atOrAfter: inFrom)
       if r.outEnd - start >= minimum, inStart < inFrom + bar + 0.01 {
@@ -266,22 +274,27 @@ enum EPMixPlanner {
     guard let match else { return nil }
     let grid = match.outGrid
     let inStart = match.inGrid.downbeat(atOrAfter: r.inStart)
-    let minBeats = r.vocalsEnd == nil ? EPMix.minBeats : EPMix.minLyricBeats
-    var beats = max(EPMix.minBeats, (r.fadeLength * r.rate / grid.period / 4).rounded() * 4)
-    let room = inRoom(r, from: inStart, minimum: EPMix.minBeats * match.inPeriod)
-    if room.isFinite { beats = min(beats, (room / match.inPeriod / 4).rounded(.down) * 4) }
+    let minBars = (r.vocalsEnd == nil ? EPMix.minBeats : EPMix.minLyricBeats) / 4
+    let room = inRoom(r, from: inStart, minimum: minBars * 4 * match.inPeriod)
     let earliest = max(r.position + 2 * grid.period, r.vocalsEnd ?? -.infinity)
-    var mixStart = grid.downbeat(atOrBefore: r.outEnd - beats * grid.period)
-    while mixStart < earliest && beats > minBeats {
-      beats -= 4
-      mixStart = grid.downbeat(atOrBefore: r.outEnd - beats * grid.period)
+    // The longest phrase that fits in the crossfade and before the incoming vocals, and starts after now and after the
+    // outgoing vocals; none fitting is a plain crossfade.
+    var chosen: (bars: Double, start: Double)?
+    for bars in phraseBars where bars >= minBars && bars * 4 * grid.period <= cap(r) + 0.01 && bars * 4 * match.inPeriod <= room + 0.01 {
+      let start = grid.downbeat(atOrBefore: r.outEnd - bars * 4 * grid.period)
+      if start >= earliest {
+        chosen = (bars, start)
+        break
+      }
     }
     let inTo = min(r.inStart + EPMix.cue, r.inEnd ?? .infinity)
-    guard mixStart >= earliest, inStart < inTo else { return nil }
-    let duration = beats * grid.period
+    guard let chosen, inStart < inTo else { return nil }
+    let duration = chosen.bars * 4 * grid.period
+    // The bass goes over on the bar at the middle (the end, for a one-bar mix).
+    let swapBars = chosen.bars >= 2 ? (chosen.bars / 2).rounded(.down) : 1
     return EPMixPlan(
-      kind: .beat, mixStart: mixStart, inStart: inStart, duration: duration,
-      outFade: duration / 2, inFade: duration / 2, swapAt: max(4, (beats / 8).rounded(.down) * 4) * grid.period,
+      kind: .beat, mixStart: chosen.start, inStart: inStart, duration: duration,
+      outFade: duration / 2, inFade: duration / 2, swapAt: swapBars * 4 * grid.period,
       ratio: match.ratio, outGrid: grid, inPeriod: match.inPeriod)
   }
 }

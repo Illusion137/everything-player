@@ -12,6 +12,11 @@ final class EPResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
 
   var allowedEndOffset: ((_ contentLength: Int64) -> Int64)?
 
+  private var failure: EPError?
+  /// Why the last request failed. AVFoundation reports it wrapped in its own error, which loses whether it was the
+  /// network (worth retrying) or the media itself.
+  var lastError: EPError? { lock.sync { failure } }
+
   init(url: URL, headers: [String: String]) {
     originalURL = url
     self.headers = headers
@@ -88,7 +93,10 @@ final class EPResourceLoader: NSObject, AVAssetResourceLoaderDelegate {
     } catch is CancellationError {
       return
     } catch {
-      if !request.isCancelled { request.finishLoading(with: error) }
+      guard !request.isCancelled else { return }
+      let e = EPError.from(error, default: .networkError)
+      lock.sync { failure = e }
+      request.finishLoading(with: error)
     }
   }
 }
