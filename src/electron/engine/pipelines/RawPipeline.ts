@@ -11,8 +11,8 @@ export class RawPipeline extends Pipeline {
       url = this.ctx.host.fileUrl(local.path)
     } else {
       if (!this.track.url) throw new EPError('source-error', 'Track has no URL')
-      url = this.track.url
-      await this.ctx.host.prepare(url, requestHeaders(this.track))
+      await this.ctx.host.prepare(this.track.url, requestHeaders(this.track))
+      url = this.ctx.host.mediaUrl(this.track.url, true)
     }
     if (this.disposed) return
     this.initialSeek = at > 0 ? at : undefined

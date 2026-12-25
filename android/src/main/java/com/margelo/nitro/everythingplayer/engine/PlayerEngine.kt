@@ -405,6 +405,8 @@ object EPPlayerEngine : EPPipelineDelegate {
       t.animatedArtwork = track.animatedArtwork
       t.animatedArtworkTall = track.animatedArtworkTall
       track.duration?.let { t.duration = it }
+      t.lyricsStart = track.lyricsStart
+      t.lyricsEnd = track.lyricsEnd
       index == activeIndex
     }
     if (isActive) onMain { refreshSessionPlayer() }
@@ -821,6 +823,7 @@ object EPPlayerEngine : EPPipelineDelegate {
       return
     }
     if (fading || remaining > fadeLength) return
+    if (dj) queued(track).vocalsEnd(end)?.let { if (p.currentTime < it) return }
     if (s.status != EPPipelineStatus.Ready && s.status != EPPipelineStatus.Playing) return
     fading = true
     fadeStart = p.currentTime
@@ -884,6 +887,8 @@ object EPPlayerEngine : EPPipelineDelegate {
     }
   }
 
+  private fun queued(track: EPTrack): EPTrack = locked { queue.firstOrNull { it.id == track.id } } ?: track
+
   private fun sameAlbum(a: EPTrack, b: EPTrack): Boolean {
     val x = a.album?.trim()?.lowercase().orEmpty()
     return x.isNotEmpty() && x == b.album?.trim()?.lowercase()
@@ -924,6 +929,7 @@ object EPPlayerEngine : EPPipelineDelegate {
     val request = EPMixRequest(
       outBeats, inBeats, p.track.trimStart, end, p.currentTime, inFrom, s.track.trimEnd(s.mediaDuration),
       fadeLength, locked { rate }.toDouble(), sameAlbum(p.track, s.track),
+      queued(p.track).vocalsEnd(end), queued(s.track).vocalsStart,
     )
     planner.execute {
       val plan = runCatching { EPMixPlanner.plan(request) }.getOrNull()

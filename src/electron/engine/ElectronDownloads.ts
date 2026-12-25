@@ -279,7 +279,7 @@ export class ElectronDownloads implements DownloadBackend {
     const existing = (await files.stat(partName))?.size ?? 0
     const init: Record<string, string> = host.managesHeaders ? {} : { ...headers }
     if (existing > 0) init.Range = `bytes=${existing}-`
-    const response = await fetch(url, { headers: init, signal })
+    const response = await fetch(host.mediaUrl(url), { headers: init, signal })
     if (!response.ok) throw new EPError('network-error', `HTTP ${response.status}`)
     let offset = existing
     if (response.status !== 206) {

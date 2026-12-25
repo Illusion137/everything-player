@@ -28,6 +28,8 @@ internal object EPMix {
   const val INTRO_SCAN = 45.0
   const val MIN_BLEND = 4.0
   const val MAX_BLEND = 30.0
+  const val MIN_BEATS = 8.0
+  const val MIN_LYRIC_BEATS = 4.0
   const val MIN_CONFIDENCE = 0.15
   const val MAX_STRETCH = 0.08
   const val GAIN = 2.0
@@ -65,6 +67,8 @@ class EPMixRequest(
   val fadeLength: Double,
   val rate: Double,
   val sameAlbum: Boolean,
+  val vocalsEnd: Double?,
+  val vocalsStart: Double?,
 )
 
 private class EPBeatMatch(val outGrid: EPBeatGrid, val inGrid: EPBeatGrid, val ratio: Double, val inPeriod: Double)
@@ -80,7 +84,12 @@ object EPMixPlanner {
     return beat(r, match)
   }
 
-  private fun earliest(r: EPMixRequest) = r.position + EPMix.START_LEAD
+  private fun earliest(r: EPMixRequest) = maxOf(r.position + EPMix.START_LEAD, r.vocalsEnd ?: Double.NEGATIVE_INFINITY)
+
+  private fun inRoom(r: EPMixRequest, inStart: Double, minimum: Double): Double {
+    val room = (r.vocalsStart ?: return Double.POSITIVE_INFINITY) - inStart
+    return if (room >= minimum) room else Double.POSITIVE_INFINITY
+  }
 
   private fun flatten(frames: Array<FloatArray?>): Pair<FloatArray, BooleanArray> {
     val bands = EPSpectrum.BANDS
@@ -248,8 +257,9 @@ object EPMixPlanner {
     val useIntro = intro >= significant
     if (!useOutro && !useIntro) return null
     var duration = minOf(EPMix.MAX_BLEND, maxOf(if (useOutro) outro else 0.0, if (useIntro) intro else 0.0, r.fadeLength))
-    duration = minOf(duration, r.outEnd - earliest(r), (r.outEnd - r.outStart) / 2)
-    if (duration < maxOf(EPMix.MIN_BLEND, r.fadeLength * 0.5)) return null
+    val minimum = maxOf(EPMix.MIN_BLEND, r.fadeLength * 0.5)
+    duration = minOf(duration, r.outEnd - earliest(r), (r.outEnd - r.outStart) / 2, inRoom(r, inFrom, minimum))
+    if (duration < minimum) return null
 
     val plan = EPMixPlan(EPMixKind.BLEND, r.outEnd - duration, inFrom, duration, 0.0, 0.0, null)
     if (match != null) {
@@ -258,7 +268,7 @@ object EPMixPlanner {
       var start = grid.downbeatAtOrBefore(r.outEnd - duration)
       if (start < earliest(r)) start += bar
       val inStart = match.inGrid.downbeatAtOrAfter(inFrom)
-      if (r.outEnd - start >= maxOf(EPMix.MIN_BLEND, r.fadeLength * 0.5) && inStart < inFrom + bar + 0.01) {
+      if (r.outEnd - start >= minimum && inStart < inFrom + bar + 0.01) {
         plan.mixStart = start
         plan.inStart = inStart
         plan.duration = r.outEnd - start
@@ -282,15 +292,18 @@ object EPMixPlanner {
   private fun beat(r: EPMixRequest, match: EPBeatMatch?): EPMixPlan? {
     match ?: return null
     val grid = match.outGrid
-    var beats = maxOf(8.0, (r.fadeLength * r.rate / grid.period / 4).roundToLong() * 4.0)
-    val earliest = r.position + 2 * grid.period
+    val inStart = match.inGrid.downbeatAtOrAfter(r.inStart)
+    val minBeats = if (r.vocalsEnd == null) EPMix.MIN_BEATS else EPMix.MIN_LYRIC_BEATS
+    var beats = maxOf(EPMix.MIN_BEATS, (r.fadeLength * r.rate / grid.period / 4).roundToLong() * 4.0)
+    val room = inRoom(r, inStart, EPMix.MIN_BEATS * match.inPeriod)
+    if (room.isFinite()) beats = minOf(beats, kotlin.math.floor(room / match.inPeriod / 4) * 4)
+    val earliest = maxOf(r.position + 2 * grid.period, r.vocalsEnd ?: Double.NEGATIVE_INFINITY)
     var mixStart = grid.downbeatAtOrBefore(r.outEnd - beats * grid.period)
-    while (mixStart < earliest && beats > 8) {
+    while (mixStart < earliest && beats > minBeats) {
       beats -= 4
       mixStart = grid.downbeatAtOrBefore(r.outEnd - beats * grid.period)
     }
     val inTo = minOf(r.inStart + EPMix.CUE, r.inEnd ?: Double.POSITIVE_INFINITY)
-    val inStart = match.inGrid.downbeatAtOrAfter(r.inStart)
     if (mixStart < earliest || inStart >= inTo) return null
     val duration = beats * grid.period
     return EPMixPlan(

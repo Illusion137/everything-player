@@ -117,6 +117,7 @@ export class ShakaPipeline extends Pipeline {
       const host = this.ctx.host
       player.getNetworkingEngine()?.registerRequestFilter(async (_type, request) => {
         await Promise.all(request.uris.map((u) => host.prepare(u, headers)))
+        request.uris = request.uris.map((u) => host.mediaUrl(u))
         if (!host.managesHeaders) Object.assign(request.headers, headers)
       })
     }

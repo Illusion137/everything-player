@@ -18,7 +18,7 @@ public extension NativeTrack {
   /**
    * Create a new instance of `NativeTrack`.
    */
-  init(id: String, title: String, artist: String, album: String?, artwork: String?, animatedArtwork: String?, animatedArtworkTall: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Dictionary<String, String>?, deferred: Bool?) {
+  init(id: String, title: String, artist: String, album: String?, artwork: String?, animatedArtwork: String?, animatedArtworkTall: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Dictionary<String, String>?, deferred: Bool?, lyricsStart: Double?, lyricsEnd: Double?) {
     self.init(std.string(id), std.string(title), std.string(artist), { () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = album {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
@@ -100,6 +100,18 @@ public extension NativeTrack {
     }(), { () -> bridge.std__optional_bool_ in
       if let __unwrappedValue = deferred {
         return bridge.create_std__optional_bool_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_double_ in
+      if let __unwrappedValue = lyricsStart {
+        return bridge.create_std__optional_double_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_double_ in
+      if let __unwrappedValue = lyricsEnd {
+        return bridge.create_std__optional_double_(__unwrappedValue)
       } else {
         return .init()
       }
@@ -271,6 +283,30 @@ public extension NativeTrack {
     return { () -> Bool? in
       if bridge.has_value_std__optional_bool_(self.__deferred) {
         let __unwrapped = bridge.get_std__optional_bool_(self.__deferred)
+        return __unwrapped
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var lyricsStart: Double? {
+    return { () -> Double? in
+      if bridge.has_value_std__optional_double_(self.__lyricsStart) {
+        let __unwrapped = bridge.get_std__optional_double_(self.__lyricsStart)
+        return __unwrapped
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var lyricsEnd: Double? {
+    return { () -> Double? in
+      if bridge.has_value_std__optional_double_(self.__lyricsEnd) {
+        let __unwrapped = bridge.get_std__optional_double_(self.__lyricsEnd)
         return __unwrapped
       } else {
         return nil

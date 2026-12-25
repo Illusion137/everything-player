@@ -31,6 +31,8 @@ struct EPMixRequest {
   var fadeLength: Double
   var rate: Double
   var sameAlbum: Bool
+  var vocalsEnd: Double?
+  var vocalsStart: Double?
 }
 
 private struct EPBeatMatch {
@@ -51,7 +53,13 @@ enum EPMixPlanner {
     return beat(r, match)
   }
 
-  private static func earliest(_ r: EPMixRequest) -> Double { r.position + EPMix.startLead }
+  private static func earliest(_ r: EPMixRequest) -> Double { max(r.position + EPMix.startLead, r.vocalsEnd ?? -.infinity) }
+
+  private static func inRoom(_ r: EPMixRequest, from inStart: Double, minimum: Double) -> Double {
+    guard let vocalsStart = r.vocalsStart else { return .infinity }
+    let room = vocalsStart - inStart
+    return room >= minimum ? room : .infinity
+  }
 
   private static func flatten(_ frames: [[Float]?]) -> (values: [Float], valid: [Bool]) {
     let bands = EPSpectrum.bands
@@ -220,8 +228,9 @@ enum EPMixPlanner {
     let useIntro = intro >= significant
     guard useOutro || useIntro else { return nil }
     var duration = min(EPMix.maxBlend, max(useOutro ? outro : 0, useIntro ? intro : 0, r.fadeLength))
-    duration = min(duration, r.outEnd - earliest(r), (r.outEnd - r.outStart) / 2)
-    guard duration >= max(EPMix.minBlend, r.fadeLength * 0.5) else { return nil }
+    let minimum = max(EPMix.minBlend, r.fadeLength * 0.5)
+    duration = min(duration, r.outEnd - earliest(r), (r.outEnd - r.outStart) / 2, inRoom(r, from: inFrom, minimum: minimum))
+    guard duration >= minimum else { return nil }
 
     var plan = EPMixPlan(
       kind: .blend, mixStart: r.outEnd - duration, inStart: inFrom, duration: duration,
@@ -232,7 +241,7 @@ enum EPMixPlanner {
       var start = grid.downbeat(atOrBefore: r.outEnd - duration)
       if start < earliest(r) { start += bar }
       let inStart = match.inGrid.downbeat(atOrAfter: inFrom)
-      if r.outEnd - start >= max(EPMix.minBlend, r.fadeLength * 0.5), inStart < inFrom + bar + 0.01 {
+      if r.outEnd - start >= minimum, inStart < inFrom + bar + 0.01 {
         plan.mixStart = start
         plan.inStart = inStart
         plan.duration = r.outEnd - start
@@ -256,15 +265,18 @@ enum EPMixPlanner {
   private static func beat(_ r: EPMixRequest, _ match: EPBeatMatch?) -> EPMixPlan? {
     guard let match else { return nil }
     let grid = match.outGrid
-    var beats = max(8, (r.fadeLength * r.rate / grid.period / 4).rounded() * 4)
-    let earliest = r.position + 2 * grid.period
+    let inStart = match.inGrid.downbeat(atOrAfter: r.inStart)
+    let minBeats = r.vocalsEnd == nil ? EPMix.minBeats : EPMix.minLyricBeats
+    var beats = max(EPMix.minBeats, (r.fadeLength * r.rate / grid.period / 4).rounded() * 4)
+    let room = inRoom(r, from: inStart, minimum: EPMix.minBeats * match.inPeriod)
+    if room.isFinite { beats = min(beats, (room / match.inPeriod / 4).rounded(.down) * 4) }
+    let earliest = max(r.position + 2 * grid.period, r.vocalsEnd ?? -.infinity)
     var mixStart = grid.downbeat(atOrBefore: r.outEnd - beats * grid.period)
-    while mixStart < earliest && beats > 8 {
+    while mixStart < earliest && beats > minBeats {
       beats -= 4
       mixStart = grid.downbeat(atOrBefore: r.outEnd - beats * grid.period)
     }
     let inTo = min(r.inStart + EPMix.cue, r.inEnd ?? .infinity)
-    let inStart = match.inGrid.downbeat(atOrAfter: r.inStart)
     guard mixStart >= earliest, inStart < inTo else { return nil }
     let duration = beats * grid.period
     return EPMixPlan(

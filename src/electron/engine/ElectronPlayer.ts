@@ -25,6 +25,8 @@ import {
   DEFAULT_SETUP,
   DEFAULT_UPDATE,
   EPError,
+  lyricsEnd,
+  lyricsStart,
   requestHeaders,
   sourceTypeOf,
   trimEnd,
@@ -392,6 +394,8 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
     t.animatedArtwork = track.animatedArtwork
     t.animatedArtworkTall = track.animatedArtworkTall
     if (track.duration !== undefined) t.duration = track.duration
+    t.lyricsStart = track.lyricsStart
+    t.lyricsEnd = track.lyricsEnd
     if (index === this.activeIndex) this.refreshNowPlaying(true)
   }
 
@@ -930,13 +934,15 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
       if (!this.mixPlan?.started) this.prepareMix(primary, secondary, end, remaining, fadeLength)
       return
     }
-    if (!this.fading && remaining <= fadeLength && (secondary.status === 'ready' || secondary.status === 'playing')) {
+    const vocalsEnd = dj ? lyricsEnd(track, end) : undefined
+    const fade = vocalsEnd === undefined ? fadeLength : Math.min(fadeLength, end - vocalsEnd)
+    if (!this.fading && remaining <= fade && (secondary.status === 'ready' || secondary.status === 'playing')) {
       this.fading = true
       secondary.volume = 0
       secondary.play()
     }
     if (!this.fading) return
-    const p = Math.min(1, Math.max(0, 1 - remaining / fadeLength))
+    const p = Math.min(1, Math.max(0, 1 - remaining / Math.max(0.001, fade)))
     primary.volume = this.volumeValue * Math.cos((p * Math.PI) / 2)
     secondary.volume = this.volumeValue * Math.sin((p * Math.PI) / 2)
     if (remaining <= 0.05) this.finishFade()
@@ -1023,6 +1029,8 @@ export class ElectronPlayer implements PlayerBackend, PipelineDelegate {
       fadeLength,
       rate: this.rateValue,
       sameAlbum: this.sameAlbum(primary.track, secondary.track),
+      vocalsEnd: lyricsEnd(primary.track, end),
+      vocalsStart: lyricsStart(secondary.track),
     }, this.mixCache)
     this.consider(primary, secondary, plan, end, fadeLength)
   }
@@ -1222,7 +1230,7 @@ function prefetch(track: NativeTrack, host: Host): void {
   host
     .prepare(url, headers)
     .then(() =>
-      fetch(url, {
+      fetch(host.mediaUrl(url), {
         headers: { ...(host.managesHeaders ? {} : headers), Range: 'bytes=0-524287' },
       })
     )

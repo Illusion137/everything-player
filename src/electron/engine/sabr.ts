@@ -174,7 +174,9 @@ export function sabrFetch(track: NativeTrack, host: Host | undefined): typeof fe
     if (!host?.managesHeaders) {
       for (const [k, v] of Object.entries(headers)) if (!merged.has(k)) merged.set(k, v)
     }
-    return fetch(input, { ...init, headers: merged })
+    const mapped = host ? host.mediaUrl(url) : url
+    if (mapped === url) return fetch(input, { ...init, headers: merged })
+    return fetch(input instanceof Request ? new Request(mapped, input) : mapped, { ...init, headers: merged })
   }
 }
 

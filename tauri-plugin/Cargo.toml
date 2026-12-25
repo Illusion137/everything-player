@@ -1,0 +1,20 @@
+[package]
+name = "tauri-plugin-everything-player"
+version = "0.1.0"
+edition = "2021"
+description = "Tauri v2 host for react-native-everything-player's web engine: download storage, local file and CORS proxy schemes"
+license = "MIT"
+links = "tauri-plugin-everything-player"
+rust-version = "1.77"
+
+[dependencies]
+tauri = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"] }
+percent-encoding = "2"
+http = "1"
+tokio = { version = "1", features = ["fs", "io-util"] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

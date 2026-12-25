@@ -1,6 +1,6 @@
 {
   "name": "react-native-everything-player",
-  "version": "0.4.4",
+  "version": "0.5.4",
   "description": "Full-featured React Native media player (direct, HLS and YouTube SABR) built on Nitro Modules",
   "main": "./lib/commonjs/index.js",
   "module": "./lib/module/index.js",
@@ -42,6 +42,11 @@
       "react-native": "./src/lyrics/index.ts",
       "default": "./lib/commonjs/lyrics/index.js"
     },
+    "./tauri": {
+      "types": "./lib/typescript/src/tauri/index.d.ts",
+      "import": "./lib/module/tauri/index.js",
+      "default": "./lib/commonjs/tauri/index.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -65,7 +70,8 @@
     "track-player",
     "sabr",
     "hls",
-    "electron"
+    "electron",
+    "tauri"
   ],
   "files": [
     "src",

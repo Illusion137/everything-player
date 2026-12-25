@@ -65,7 +65,13 @@ data class NativeTrack(
   val headers: Map<String, String>?,
   @DoNotStrip
   @Keep
-  val deferred: Boolean?
+  val deferred: Boolean?,
+  @DoNotStrip
+  @Keep
+  val lyricsStart: Double?,
+  @DoNotStrip
+  @Keep
+  val lyricsEnd: Double?
 ) {
   /* primary constructor */
 
@@ -88,6 +94,8 @@ data class NativeTrack(
       && Objects.deepEquals(this.contentType, other.contentType)
       && Objects.deepEquals(this.headers, other.headers)
       && Objects.deepEquals(this.deferred, other.deferred)
+      && Objects.deepEquals(this.lyricsStart, other.lyricsStart)
+      && Objects.deepEquals(this.lyricsEnd, other.lyricsEnd)
   }
 
   override fun hashCode(): Int {
@@ -107,7 +115,9 @@ data class NativeTrack(
       userAgent,
       contentType,
       headers,
-      deferred
+      deferred,
+      lyricsStart,
+      lyricsEnd
     ).contentDeepHashCode()
   }
 
@@ -119,8 +129,8 @@ data class NativeTrack(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(id: String, title: String, artist: String, album: String?, artwork: String?, animatedArtwork: String?, animatedArtworkTall: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Map<String, String>?, deferred: Boolean?): NativeTrack {
-      return NativeTrack(id, title, artist, album, artwork, animatedArtwork, animatedArtworkTall, duration, startTime, endTime, url, sabr, userAgent, contentType, headers, deferred)
+    private fun fromCpp(id: String, title: String, artist: String, album: String?, artwork: String?, animatedArtwork: String?, animatedArtworkTall: String?, duration: Double?, startTime: Double?, endTime: Double?, url: String?, sabr: NativeSabrInfo?, userAgent: String?, contentType: String?, headers: Map<String, String>?, deferred: Boolean?, lyricsStart: Double?, lyricsEnd: Double?): NativeTrack {
+      return NativeTrack(id, title, artist, album, artwork, animatedArtwork, animatedArtworkTall, duration, startTime, endTime, url, sabr, userAgent, contentType, headers, deferred, lyricsStart, lyricsEnd)
     }
   }
 }

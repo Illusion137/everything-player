@@ -80,6 +80,8 @@ interface Track {
     duration?: number;                 // seconds
     startTime?: number;                // trim: begin playback here (seconds)
     endTime?: number;                  // trim: end playback here; crossfade respects this
+    lyricsStart?: number;              // seconds (media time) the first lyric line starts; DJ mix tries to finish before it
+    lyricsEnd?: number;                // seconds (media time) the last lyric line ends; DJ mix never starts before it
     streamingInfo: StreamingInfo | (() => Promise<StreamingInfo>);  // static, or resolved on demand
     upgradeArtwork?: () => Promise<Artwork>;  // fetched once the track enters the playback window
     userAgent?: string;

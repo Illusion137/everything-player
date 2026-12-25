@@ -101,6 +101,8 @@ export interface NativeTrack {
   headers?: Record<string, string>
   /** Media not resolved yet: the engine waits on this track instead of loading it. */
   deferred?: boolean
+  lyricsStart?: number
+  lyricsEnd?: number
 }
 
 export interface NativeCacheConfig {

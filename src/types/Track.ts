@@ -81,6 +81,16 @@ export interface Track {
   duration?: number
   startTime?: number
   endTime?: number
+  /**
+   * Media time (seconds) where the first lyric line starts. DJ crossfade tries to finish bringing this
+   * track in before its vocals begin.
+   */
+  lyricsStart?: number
+  /**
+   * Media time (seconds) where the last lyric line ends. DJ crossfade never starts mixing out of this
+   * track before this point.
+   */
+  lyricsEnd?: number
   /** A URL, SABR info, or an async resolver for either (see `StreamingInfoResolver`). */
   streamingInfo: StreamingInfo | StreamingInfoResolver
   /**

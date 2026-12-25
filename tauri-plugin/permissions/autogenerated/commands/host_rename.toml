@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-host-rename"
+description = "Enables the host_rename command without any pre-configured scope."
+commands.allow = ["host_rename"]
+
+[[permission]]
+identifier = "deny-host-rename"
+description = "Denies the host_rename command without any pre-configured scope."
+commands.deny = ["host_rename"]

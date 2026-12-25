@@ -30,6 +30,8 @@ internal fun NativeTrack.toEngine(): EPTrack = EPTrack(
   contentType = contentType,
   headers = headers ?: emptyMap(),
   deferred = deferred ?: false,
+  lyricsStart = lyricsStart,
+  lyricsEnd = lyricsEnd,
 )
 
 internal fun NativeSabrInfo.toEngine(): EPSabrInfo = EPSabrInfo(
@@ -76,7 +78,7 @@ internal fun NativeSabrFormat.toEngine(): EPSabrFormat = EPSabrFormat(
 
 internal fun EPTrack.toNative(): NativeTrack = NativeTrack(
   id, title, artist, album, artwork, animatedArtwork, animatedArtworkTall, duration, startTime, endTime, url, sabr?.toNative(), userAgent, contentType,
-  headers.ifEmpty { null }, if (deferred) true else null,
+  headers.ifEmpty { null }, if (deferred) true else null, lyricsStart, lyricsEnd,
 )
 
 internal fun EPSabrInfo.toNative(): NativeSabrInfo = NativeSabrInfo(

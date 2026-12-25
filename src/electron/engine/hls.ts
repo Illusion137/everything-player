@@ -187,7 +187,7 @@ class Loader {
     await this.host.prepare(url, this.headers)
     const headers: Record<string, string> = this.host.managesHeaders ? {} : { ...this.headers }
     if (range) headers.Range = `bytes=${range.offset}-${range.offset + range.length - 1}`
-    const response = await fetch(url, { headers, signal: this.signal })
+    const response = await fetch(this.host.mediaUrl(url), { headers, signal: this.signal })
     if (!response.ok) throw new EPError('network-error', `HTTP ${response.status} for ${url}`)
     return new Uint8Array(await response.arrayBuffer())
   }

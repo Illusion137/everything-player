@@ -86,6 +86,18 @@ export function trimEnd(
   return Math.min(track.endTime, mediaDuration)
 }
 
+export function lyricsEnd(track: NativeTrack, end: number): number | undefined {
+  const t = track.lyricsEnd
+  if (t === undefined || !Number.isFinite(t)) return undefined
+  return Math.min(end, Math.max(trimStart(track), t))
+}
+
+export function lyricsStart(track: NativeTrack): number | undefined {
+  const t = track.lyricsStart
+  if (t === undefined || !Number.isFinite(t) || t <= trimStart(track)) return undefined
+  return t
+}
+
 export function inRange(
   range: NativeVideoQualityRange,
   height: number | undefined,

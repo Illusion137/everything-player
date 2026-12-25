@@ -88,7 +88,14 @@ data class EPTrack(
   val headers: Map<String, String> = emptyMap(),
   /** Media not resolved yet (JS resolves it on demand). */
   val deferred: Boolean = false,
+  var lyricsStart: Double? = null,
+  var lyricsEnd: Double? = null,
 ) {
+  val vocalsStart: Double?
+    get() = lyricsStart?.takeIf { it.isFinite() && it > trimStart }
+
+  fun vocalsEnd(end: Double): Double? = lyricsEnd?.takeIf { it.isFinite() }?.coerceAtLeast(trimStart)?.coerceAtMost(end)
+
   val sourceType: EPSourceType
     get() {
       if (sabr != null) return EPSourceType.SABR

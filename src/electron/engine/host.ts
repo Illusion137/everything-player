@@ -31,6 +31,11 @@ export interface Host {
   readonly files: FileStore | undefined
   readonly managesHeaders: boolean
   fileUrl(path: string): string
+  /**
+   * The URL the webview should actually load for `url` (a remote URL or an absolute local path).
+   * `element` marks a media element source rather than a fetch. Electron loads URLs as they are.
+   */
+  mediaUrl(url: string, element?: boolean): string
   prepare(url: string, headers: Record<string, string>): Promise<void>
   /** The main-process bridge, when `setupEverythingPlayer` is installed (needed for SharePlay). */
   readonly bridge: HostBridge | undefined
@@ -63,7 +68,7 @@ function findBridge(): HostBridge | undefined {
   return undefined
 }
 
-function joinPath(root: string, path: string): string {
+export function joinPath(root: string, path: string): string {
   const sep = root.includes('\\') && !root.includes('/') ? '\\' : '/'
   const clean = path.split(/[\\/]+/).filter((p) => p && p !== '.' && p !== '..')
   return [root.replace(/[\\/]+$/, ''), ...clean].join(sep)
@@ -75,7 +80,7 @@ function toFileUrl(absolute: string): string {
   return 'file://' + p.split('/').map(encodeURIComponent).join('/').replace(/^\/([A-Za-z])%3A/, '/$1:')
 }
 
-function bytes(value: unknown): Uint8Array {
+export function bytes(value: unknown): Uint8Array {
   if (value instanceof Uint8Array) return value
   if (value instanceof ArrayBuffer) return new Uint8Array(value)
   if (ArrayBuffer.isView(value)) {
@@ -238,6 +243,10 @@ class ElectronHost implements Host {
     return this.info !== undefined
   }
 
+  mediaUrl(url: string): string {
+    return /^([A-Za-z]:[\\/]|\/(?!\/))/.test(url) ? toFileUrl(url) : url
+  }
+
   fileUrl(path: string): string {
     if (this.info) {
       const encoded = path
@@ -279,8 +288,15 @@ class ElectronHost implements Host {
 
 let hostPromise: Promise<Host> | undefined
 let resolvedHost: Host | undefined
+let hostFactory: (() => Promise<Host>) | undefined
+
+/** Replaces the Electron host, for other webview shells (Tauri). Call before the player is created. */
+export function installHost(factory: () => Promise<Host>): void {
+  hostFactory = factory
+}
 
 async function createHost(): Promise<Host> {
+  if (hostFactory) return hostFactory()
   const bridge = findBridge()
   if (bridge) {
     try {

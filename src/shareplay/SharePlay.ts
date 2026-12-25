@@ -175,6 +175,8 @@ function toPlayable(native: NativeTrack): QueuedTrack {
     duration: native.duration,
     startTime: native.startTime,
     endTime: native.endTime,
+    lyricsStart: native.lyricsStart,
+    lyricsEnd: native.lyricsEnd,
     userAgent: native.userAgent,
     contentType: native.contentType,
     headers: native.headers,

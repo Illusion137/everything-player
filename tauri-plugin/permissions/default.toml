@@ -1,0 +1,13 @@
+[default]
+description = "Everything the everything-player web engine needs: its download storage and the media header registry."
+permissions = [
+    "allow-host-info",
+    "allow-host-stat",
+    "allow-host-read",
+    "allow-host-write",
+    "allow-host-remove",
+    "allow-host-mkdir",
+    "allow-host-rename",
+    "allow-host-list",
+    "allow-host-headers",
+]

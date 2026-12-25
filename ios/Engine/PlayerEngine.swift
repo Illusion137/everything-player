@@ -387,6 +387,8 @@ final class EPPlayerEngine: EPPipelineDelegate {
       t.animatedArtwork = track.animatedArtwork
       t.animatedArtworkTall = track.animatedArtworkTall
       if let d = track.duration { t.duration = d }
+      t.lyricsStart = track.lyricsStart
+      t.lyricsEnd = track.lyricsEnd
       queue[index] = t
       return index == activeIndex
     }
@@ -861,6 +863,7 @@ final class EPPlayerEngine: EPPipelineDelegate {
       return
     }
     guard !fading else { return }
+    if dj, let vocalsEnd = queued(track).vocalsEnd(before: end), position < vocalsEnd { return }
     let quiet = reachedTrailingSilence(primary, position: position, remaining: remaining, fadeLength: fadeLength)
     guard remaining <= fadeLength || quiet, secondary.status == .ready || secondary.status == .playing else { return }
     beginFade(secondary, quiet: quiet)
@@ -940,6 +943,10 @@ final class EPPlayerEngine: EPPipelineDelegate {
     }
   }
 
+  private func queued(_ track: EPTrack) -> EPTrack {
+    locked { queue.first { $0.id == track.id } } ?? track
+  }
+
   private func sameAlbum(_ a: EPTrack, _ b: EPTrack) -> Bool {
     let x = a.album?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
     let y = b.album?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
@@ -980,7 +987,8 @@ final class EPPlayerEngine: EPPipelineDelegate {
     let request = EPMixRequest(
       out: outBeats, into: inBeats, outStart: primary.track.trimStart, outEnd: end, position: primary.currentTime,
       inStart: inFrom, inEnd: secondary.track.trimEnd(mediaDuration: secondary.mediaDuration),
-      fadeLength: fadeLength, rate: Double(locked { rateValue }), sameAlbum: sameAlbum(primary.track, secondary.track))
+      fadeLength: fadeLength, rate: Double(locked { rateValue }), sameAlbum: sameAlbum(primary.track, secondary.track),
+      vocalsEnd: queued(primary.track).vocalsEnd(before: end), vocalsStart: queued(secondary.track).vocalsStart)
     EPMixPlanner.queue.async { [weak self] in
       let plan = EPMixPlanner.plan(request)
       DispatchQueue.main.async {

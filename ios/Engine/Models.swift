@@ -103,8 +103,20 @@ struct EPTrack: Codable {
   var headers: [String: String]
   /// Media not resolved yet (JS resolves it on demand). Optional so stored records decode.
   var deferred: Bool? = nil
+  var lyricsStart: Double? = nil
+  var lyricsEnd: Double? = nil
 
   var isDeferred: Bool { deferred == true }
+
+  var vocalsStart: Double? {
+    guard let lyricsStart, lyricsStart.isFinite, lyricsStart > trimStart else { return nil }
+    return lyricsStart
+  }
+
+  func vocalsEnd(before end: Double) -> Double? {
+    guard let lyricsEnd, lyricsEnd.isFinite else { return nil }
+    return min(end, max(trimStart, lyricsEnd))
+  }
 
   var sourceType: EPSourceType {
     if sabr != nil { return .sabr }
@@ -249,6 +261,8 @@ enum EPMix {
   static let introScan: Double = 45
   static let minBlend: Double = 4
   static let maxBlend: Double = 30
+  static let minBeats: Double = 8
+  static let minLyricBeats: Double = 4
   static let minConfidence: Double = 0.15
   static let maxStretch: Double = 0.08
   static let gain: Double = 2

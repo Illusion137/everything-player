@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-host-stat"
+description = "Enables the host_stat command without any pre-configured scope."
+commands.allow = ["host_stat"]
+
+[[permission]]
+identifier = "deny-host-stat"
+description = "Denies the host_stat command without any pre-configured scope."
+commands.deny = ["host_stat"]

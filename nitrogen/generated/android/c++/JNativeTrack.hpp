@@ -72,6 +72,10 @@ namespace margelo::nitro::everythingplayer {
       jni::local_ref<jni::JMap<jni::JString, jni::JString>> headers = this->getFieldValue(fieldHeaders);
       static const auto fieldDeferred = clazz->getField<jni::JBoolean>("deferred");
       jni::local_ref<jni::JBoolean> deferred = this->getFieldValue(fieldDeferred);
+      static const auto fieldLyricsStart = clazz->getField<jni::JDouble>("lyricsStart");
+      jni::local_ref<jni::JDouble> lyricsStart = this->getFieldValue(fieldLyricsStart);
+      static const auto fieldLyricsEnd = clazz->getField<jni::JDouble>("lyricsEnd");
+      jni::local_ref<jni::JDouble> lyricsEnd = this->getFieldValue(fieldLyricsEnd);
       return NativeTrack(
         id->toStdString(),
         title->toStdString(),
@@ -95,7 +99,9 @@ namespace margelo::nitro::everythingplayer {
           }
           return __map;
         }()) : std::nullopt,
-        deferred != nullptr ? std::make_optional(static_cast<bool>(deferred->value())) : std::nullopt
+        deferred != nullptr ? std::make_optional(static_cast<bool>(deferred->value())) : std::nullopt,
+        lyricsStart != nullptr ? std::make_optional(lyricsStart->value()) : std::nullopt,
+        lyricsEnd != nullptr ? std::make_optional(lyricsEnd->value()) : std::nullopt
       );
     }
 
@@ -105,7 +111,7 @@ namespace margelo::nitro::everythingplayer {
      */
     [[maybe_unused]]
     static jni::local_ref<JNativeTrack::javaobject> fromCpp(const NativeTrack& value) {
-      using JSignature = JNativeTrack(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<JNativeSabrInfo>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JMap<jni::JString, jni::JString>>, jni::alias_ref<jni::JBoolean>);
+      using JSignature = JNativeTrack(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<JNativeSabrInfo>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JMap<jni::JString, jni::JString>>, jni::alias_ref<jni::JBoolean>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -131,7 +137,9 @@ namespace margelo::nitro::everythingplayer {
           }
           return __map;
         }() : nullptr,
-        value.deferred.has_value() ? jni::JBoolean::valueOf(value.deferred.value()) : nullptr
+        value.deferred.has_value() ? jni::JBoolean::valueOf(value.deferred.value()) : nullptr,
+        value.lyricsStart.has_value() ? jni::JDouble::valueOf(value.lyricsStart.value()) : nullptr,
+        value.lyricsEnd.has_value() ? jni::JDouble::valueOf(value.lyricsEnd.value()) : nullptr
       );
     }
   };

@@ -39,7 +39,7 @@ export class AudioProbe {
       return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
     }
     await host.prepare(source.url, source.headers)
-    const response = await fetch(source.url, host.managesHeaders ? undefined : { headers: source.headers })
+    const response = await fetch(host.mediaUrl(source.url), host.managesHeaders ? undefined : { headers: source.headers })
     return response.ok ? response.arrayBuffer() : undefined
   }
 

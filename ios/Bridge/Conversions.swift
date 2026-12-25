@@ -8,7 +8,8 @@ extension EPTrack {
       animatedArtwork: t.animatedArtwork, animatedArtworkTall: t.animatedArtworkTall,
       duration: t.duration, startTime: t.startTime, endTime: t.endTime, url: t.url,
       sabr: t.sabr.map(EPSabrInfo.init(native:)), userAgent: t.userAgent,
-      contentType: t.contentType, headers: t.headers ?? [:], deferred: t.deferred)
+      contentType: t.contentType, headers: t.headers ?? [:], deferred: t.deferred,
+      lyricsStart: t.lyricsStart, lyricsEnd: t.lyricsEnd)
   }
 
   var native: NativeTrack {
@@ -17,7 +18,8 @@ extension EPTrack {
       animatedArtwork: animatedArtwork, animatedArtworkTall: animatedArtworkTall,
       duration: duration, startTime: startTime, endTime: endTime, url: url,
       sabr: sabr?.native, userAgent: userAgent, contentType: contentType,
-      headers: headers.isEmpty ? nil : headers, deferred: deferred)
+      headers: headers.isEmpty ? nil : headers, deferred: deferred,
+      lyricsStart: lyricsStart, lyricsEnd: lyricsEnd)
   }
 }
 

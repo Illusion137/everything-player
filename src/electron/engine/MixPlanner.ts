@@ -29,6 +29,8 @@ export const MIX = {
   minIntroData: 8,
   introScan: 45,
   minBlend: 4,
+  minBeats: 8,
+  minLyricBeats: 4,
   maxBlend: 30,
   minConfidence: 0.15,
   maxStretch: 0.08,
@@ -67,6 +69,8 @@ export interface MixRequest {
   fadeLength: number
   rate: number
   sameAlbum: boolean
+  vocalsEnd: number | undefined
+  vocalsStart: number | undefined
 }
 
 interface BeatMatch {
@@ -118,7 +122,13 @@ export function planMix(r: MixRequest, cache?: MixCache): MixPlan | undefined {
   return blend(r, match) ?? beat(r, match)
 }
 
-const earliest = (r: MixRequest) => r.position + MIX.startLead
+const earliest = (r: MixRequest) => Math.max(r.position + MIX.startLead, r.vocalsEnd ?? -Infinity)
+
+function inRoom(r: MixRequest, inStart: number, minimum: number): number {
+  if (r.vocalsStart === undefined) return Infinity
+  const room = r.vocalsStart - inStart
+  return room >= minimum ? room : Infinity
+}
 
 function flatten(frames: (Float32Array | undefined)[]): { values: Float32Array; valid: Uint8Array } {
   const values = new Float32Array(frames.length * BANDS)
@@ -322,8 +332,9 @@ function blend(r: MixRequest, match: BeatMatch | undefined): MixPlan | undefined
   const useIntro = intro >= significant
   if (!useOutro && !useIntro) return undefined
   let duration = Math.min(MIX.maxBlend, Math.max(useOutro ? outro : 0, useIntro ? intro : 0, r.fadeLength))
-  duration = Math.min(duration, r.outEnd - earliest(r), (r.outEnd - r.outStart) / 2)
-  if (duration < Math.max(MIX.minBlend, r.fadeLength * 0.5)) return undefined
+  const minimum = Math.max(MIX.minBlend, r.fadeLength * 0.5)
+  duration = Math.min(duration, r.outEnd - earliest(r), (r.outEnd - r.outStart) / 2, inRoom(r, inFrom, minimum))
+  if (duration < minimum) return undefined
 
   const plan = makePlan('blend', r.outEnd - duration, inFrom, duration, 0, 0, undefined)
   if (match) {
@@ -332,7 +343,7 @@ function blend(r: MixRequest, match: BeatMatch | undefined): MixPlan | undefined
     let start = downbeatAtOrBefore(grid, r.outEnd - duration)
     if (start < earliest(r)) start += bar
     const inStart = downbeatAtOrAfter(match.inGrid, inFrom)
-    if (r.outEnd - start >= Math.max(MIX.minBlend, r.fadeLength * 0.5) && inStart < inFrom + bar + 0.01) {
+    if (r.outEnd - start >= minimum && inStart < inFrom + bar + 0.01) {
       plan.mixStart = start
       plan.inStart = inStart
       plan.duration = r.outEnd - start
@@ -357,15 +368,17 @@ function blend(r: MixRequest, match: BeatMatch | undefined): MixPlan | undefined
 function beat(r: MixRequest, match: BeatMatch | undefined): MixPlan | undefined {
   if (!match) return undefined
   const grid = match.outGrid
-  let beats = Math.max(8, Math.round((r.fadeLength * r.rate) / grid.period / 4) * 4)
-  const first = r.position + 2 * grid.period
+  const inStart = downbeatAtOrAfter(match.inGrid, r.inStart)
+  const minBeats = r.vocalsEnd === undefined ? MIX.minBeats : MIX.minLyricBeats
+  let beats = Math.max(MIX.minBeats, Math.round((r.fadeLength * r.rate) / grid.period / 4) * 4)
+  beats = Math.min(beats, Math.floor(inRoom(r, inStart, MIX.minBeats * match.inPeriod) / match.inPeriod / 4) * 4)
+  const first = Math.max(r.position + 2 * grid.period, r.vocalsEnd ?? -Infinity)
   let mixStart = downbeatAtOrBefore(grid, r.outEnd - beats * grid.period)
-  while (mixStart < first && beats > 8) {
+  while (mixStart < first && beats > minBeats) {
     beats -= 4
     mixStart = downbeatAtOrBefore(grid, r.outEnd - beats * grid.period)
   }
   const inTo = Math.min(r.inStart + MIX.cue, r.inEnd ?? Infinity)
-  const inStart = downbeatAtOrAfter(match.inGrid, r.inStart)
   if (mixStart < first || inStart >= inTo) return undefined
   const duration = beats * grid.period
   const plan = makePlan(
